@@ -273,10 +273,9 @@ async function compress(file){
   const maxEdge=1280,scale=Math.min(1,maxEdge/Math.max(img.naturalWidth||img.width,img.naturalHeight||img.height));
   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round((img.naturalWidth||img.width)*scale));canvas.height=Math.max(1,Math.round((img.naturalHeight||img.height)*scale));
   const ctx=canvas.getContext('2d',{alpha:false});ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(img,0,0,canvas.width,canvas.height);
-  let data=canvas.toDataURL('image/jpeg',.64);
-  if(data.length>300000){data=canvas.toDataURL('image/jpeg',.57)}
-  if(data.length>420000){const ratio=Math.min(1,1120/Math.max(canvas.width,canvas.height)),small=document.createElement('canvas');small.width=Math.max(1,Math.round(canvas.width*ratio));small.height=Math.max(1,Math.round(canvas.height*ratio));const c=small.getContext('2d',{alpha:false});c.fillStyle='#fff';c.fillRect(0,0,small.width,small.height);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(canvas,0,0,small.width,small.height);data=small.toDataURL('image/jpeg',.54)}
-  return data;
+  // Target JPEG quality 35% untuk memperkecil payload upload.
+  // Resolusi maksimum 1280px tetap dipertahankan agar bukti masih terbaca.
+  return canvas.toDataURL('image/jpeg',.35);
 }
 const pendingPhotoTasks=new Set();
 function setPhoto(file,target,store,key){
@@ -702,7 +701,7 @@ function payload(){
 function dateId(v){const d=new Date(v+'T00:00:00');return new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}).format(d).replace(/\//g,'-')}
 function summary(){const p=payload(),total=p.stores.reduce((a,s)=>a+Object.values(s.costs).reduce((x,y)=>x+y,0),0),standbyHtml=p.standby?`<h3>Standby</h3><div class="storeReview"><span class="ritLabel">Standby</span><div><div class="line1"><b>${esc(id('standbyJobOrder')?.value?cleanJobOrder(id('standbyJobOrder').value):'-')}</b></div></div></div>`:'',mutationHtml=p.mutation.enabled?`<h3>Detail Mutasi</h3><div class="storeReview mutationCompact"><span class="ritLabel">Mutasi</span><div><div class="line1"><b>${esc(p.mutation.jobOrder||'-')}</b></div><div class="routeText">${esc(p.mutation.from)} → ${esc((p.mutation.destinations||[]).join(' | '))}</div><div class="costChips"><span class="costChip">Toll Mutasi Rp ${rp(p.mutation.toll)}</span></div></div><b>Rp ${rp(p.mutation.toll)}</b></div>`:'';id('summary').innerHTML=`<div class="reviewHero"><div class="reviewStat"><small>Ritase</small><b>${p.stores.length}</b></div><div class="reviewStat"><small>Toko</small><b>${p.stores.length}</b></div><div class="reviewStat"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div><div class="reviewStat"><small>Total Biaya</small><b>Rp ${rp(total)}</b></div></div><div class="summaryStack"><div class="summaryDetail summaryDate"><small>Tanggal Pengiriman</small><b>${esc(dateId(p.header.date))}</b></div><div class="summaryPair"><div class="summaryDetail"><small>Area</small><b>${esc(p.header.area)}</b></div><div class="summaryDetail"><small>Nomor Polisi</small><b>${esc(p.header.plate)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Crew ID</small><b>${esc(p.header.crewId)}</b></div><div class="summaryDetail"><small>Nama Driver</small><b>${esc(p.header.driver)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Nama Helper</small><b>${esc(p.header.helper||'-')}</b></div><div class="summaryDetail"><small>Vendor</small><b>${esc(p.header.vendor)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Jam Masuk</small><b>${esc(p.header.timeIn)}</b></div><div class="summaryDetail"><small>Jam Pulang</small><b>${esc(p.header.timeOut)}</b></div></div><div class="summaryDetail"><small>Tipe Unit</small><b>${esc(p.header.unit)}</b></div><div class="summaryPair"><div class="summaryDetail"><small>KM Awal</small><b>${esc(p.header.kmStart)}</b></div><div class="summaryDetail"><small>KM Akhir</small><b>${esc(p.header.kmEnd)}</b></div></div><div class="summaryDetail"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div></div>${p.stores.length?'<h3>Rincian Ritase & Biaya</h3>':''}${p.stores.map((s,i)=>`<div class="storeReview"><span class="ritLabel">Rit ${s.ritase}</span><div><div class="line1"><b>${esc(s.jobOrder||'-')}</b></div><div class="line1"><span>${esc(s.id)} · ${esc(s.name)}</span></div><div class="costChips"><span class="costChip">TKBM Rp ${rp(s.costs.tkbm)}</span><span class="costChip">Parkir Rp ${rp(s.costs.parking)}</span><span class="costChip">Giro Rp ${rp(s.costs.giro)}</span><span class="costChip">Keamanan Rp ${rp(s.costs.security)}</span><span class="costChip">Tol Rp ${rp(s.costs.toll)}</span><span class="costChip">Lain Rp ${rp(s.costs.other)}</span></div></div><b>Rp ${rp(Object.values(s.costs).reduce((a,b)=>a+b,0))}</b></div>`).join('')}${p.deliverySfp?'<h3>Delivery SFP</h3>'+p.sfpStores.map((x,i)=>`<div class="storeReview"><span class="ritLabel">Toko ${i+1}</span><div><b>${esc(x.jobOrder||'-')}</b><div>${esc(x.name)} · ${esc(x.storeArea)}</div></div></div>`).join(''):''}${mutationHtml}${standbyHtml}`}
 function downloadUrl(u){const m=String(u).match(/[-\w]{25,}/);return m?`https://drive.google.com/uc?export=download&id=${m[0]}`:u}
-async function poll(job){let delay=3500,failures=0,lastStatus='PENDING';while(true){await new Promise(r=>setTimeout(r,delay));try{const x=await api('status',{jobId:job});failures=0;lastStatus=String(x.status||'PENDING').toUpperCase();const statusEl=id('pdfStatus');if(lastStatus==='DONE'){const url=downloadUrl(x.pdfUrl);if(statusEl)statusEl.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return}if(lastStatus.startsWith('ERROR')){if(statusEl)statusEl.textContent='PDF gagal diproses: '+(x.message||lastStatus);return}if(statusEl)statusEl.textContent=lastStatus==='PROCESSING'?'PDF sedang dibuat...':'Antrean PDF sedang menunggu...';delay=5000}catch(err){failures++;const statusEl=id('pdfStatus');if(statusEl)statusEl.textContent='Koneksi ke server terganggu. Mencoba kembali ('+failures+')...';delay=Math.min(12000,3500+failures*1500)}}}
+async function poll(job){let delay=3500,failures=0,lastStatus='PENDING';while(true){await new Promise(r=>setTimeout(r,delay));try{const x=await api('status',{jobId:job});failures=0;lastStatus=String(x.status||'PENDING').toUpperCase();const statusEl=id('pdfStatus');if(lastStatus==='DONE'){const url=downloadUrl(x.pdfUrl);if(statusEl)statusEl.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return}if(lastStatus==='NOT_FOUND'){if(statusEl)statusEl.textContent='Data tersimpan. Callsheet PDF tetap di buat di file data area! Antrean sedang disinkronkan...';delay=7000;continue}if(lastStatus.startsWith('ERROR')){if(statusEl)statusEl.textContent='PDF gagal diproses: '+(x.message||lastStatus);return}if(statusEl)statusEl.textContent=lastStatus==='PROCESSING'?'PDF sedang dibuat...':'Antrean PDF sedang menunggu...';delay=5000}catch(err){failures++;const statusEl=id('pdfStatus');if(statusEl)statusEl.textContent='Koneksi ke server terganggu. Mencoba kembali ('+failures+')...';delay=Math.min(12000,3500+failures*1500)}}}
 function summaryDateKey(v){if(!v)return'';if(Object.prototype.toString.call(v)==='[object Date]'&&!isNaN(v)){return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0')}const s=String(v).trim();let m=s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');m=s.match(/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');const d=new Date(s);return isNaN(d)?'':d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function formatSummaryDateLabel(iso){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${m[3]}-${m[2]}-${m[1]}`:iso}
 function weekFromIsoDate(iso){
@@ -712,16 +711,8 @@ function weekFromIsoDate(iso){
   const startYear=new Date(d.getFullYear(),0,1);
   const days=Math.floor((d-startYear)/86400000);
   const wk=Math.ceil((days+startYear.getDay()+1)/7);
-  return 'W'+wk;
+  return 'Week '+wk;
 }
-
-function normalizeWeekLabel(v){
-  const s=String(v||'').trim();
-  if(!s)return '';
-  const m=s.match(/^(?:W|Week\s*)0*(\d+)$/i);
-  return m?'W'+String(Number(m[1])):s;
-}
-
 function extractSummaryArray(raw){
   if(Array.isArray(raw))return raw;
   if(raw&&typeof raw==='object'){
@@ -1097,7 +1088,7 @@ async function loadSummary(silent=false){
   }
   try{
     const raw=await api('summary');
-    SUMMARY=extractSummaryArray(raw).map(x=>Object.assign({},x,{week:normalizeWeekLabel(x.week)}));
+    SUMMARY=extractSummaryArray(raw);
     SUMMARY_MASTER_CREWS=extractMasterCrewsFromSummary(raw);
     SUMMARY_AREA_TOTALS=extractAreaTotals(raw,SUMMARY_MASTER_CREWS);
     fillSummaryFilters();
@@ -1115,7 +1106,7 @@ function fillSummaryFilters(){
   const dates=[...new Set(SUMMARY.map(x=>summaryDateKey(x.date)).filter(Boolean))].sort().reverse(),oldD=id('summaryDate').value;
   id('summaryDate').innerHTML='<option value="">Semua Tanggal</option>'+dates.map(x=>`<option value="${esc(x)}">${esc(formatSummaryDateLabel(x))}</option>`).join('');
   id('summaryDate').value=dates.includes(oldD)?oldD:'';
-  const w=[...new Set(SUMMARY.map(x=>normalizeWeekLabel(x.week)).filter(Boolean))].sort((a,b)=>num(a)-num(b)),
+  const w=[...new Set(SUMMARY.map(x=>String(x.week||'').trim()).filter(Boolean))].sort((a,b)=>num(a)-num(b)),
         a=[...new Set([...Object.keys(SUMMARY_AREA_TOTALS),...SUMMARY.map(x=>String(x.area||'').trim())].filter(Boolean))].sort(),
         oldW=id('summaryWeek').value,
         oldA=id('summaryArea').value;
@@ -1143,7 +1134,7 @@ function renderSummary(){
 
   const areaBaseRows=SUMMARY.filter(x=>
     (!selDate||summaryDateKey(x.date)===selDate)
-    &&(!selWeek||normalizeWeekLabel(x.week)===normalizeWeekLabel(selWeek)||num(x.week)===num(selWeek))
+    &&(!selWeek||String(x.week||'').trim()===selWeek||num(x.week)===num(selWeek))
     &&(!selArea||norm(x.area)===norm(selArea))
   );
   const rows=areaBaseRows.filter(x=>!selDriver||normKey(x.driver)===normKey(selDriver));
@@ -1166,32 +1157,23 @@ function renderSummary(){
   id('kpiOt').textContent=totalKpiOt;
   id('kpiStore').textContent=stores.size;
   id('kpiMutation').textContent=muts.size;
-  const reimbursementByTrip=new Map();
-  rows.forEach(x=>{const tk=String(x.trip||[summaryDateKey(x.date),x.area,x.unit,x.driver,x.crewId,x.plate].join('|')).trim().toUpperCase();if(!reimbursementByTrip.has(tk))reimbursementByTrip.set(tk,Number(x.reimbursement||0));});
-  id('kpiRp').textContent='Rp '+rp([...reimbursementByTrip.values()].reduce((a,v)=>a+v,0));
+  id('kpiRp').textContent='Rp '+rp(rows.reduce((a,x)=>a+Number(x.reimbursement||0),0));
 
   const area={};
   areaBaseRows.forEach(x=>{
     const areaKey=String(x.area||'').trim();
     if(!areaKey)return;
-    if(!area[areaKey])area[areaKey]={area:areaKey,unitDays:new Set,otTrips:new Set,ot:0,st:new Set,mu:new Set,rpTrips:new Set,rp:0};
+    if(!area[areaKey])area[areaKey]={area:areaKey,tr:new Set,otTrips:new Set,ot:0,st:new Set,mu:new Set,rp:0};
     const a=area[areaKey];
-    const dateKey=summaryDateKey(x.date)||String(x.date||'');
-    const tk=String(x.trip||[dateKey,x.area,x.unit,x.driver,x.crewId,x.plate].join('|')).trim().toUpperCase();
-    // Hitung kendaraan unik per hari, bukan jumlah baris/ritase.
-    const vehicle=String(x.plate||'').trim().toUpperCase()||String(x.crewId||'').trim().toUpperCase()||String(x.driver||'').trim().toUpperCase();
-    if(vehicle)a.unitDays.add(dateKey+'|'+vehicle);
+    const tk=String(x.trip||[x.week,x.date,x.area,x.unit,x.driver,x.crewId,x.plate].join('|')).trim().toUpperCase();
+    a.tr.add(x.trip);
     if(!a.otTrips.has(tk)){
       a.otTrips.add(tk);
       a.ot+=Number(x.overtime||0);
     }
     if(x.store)a.st.add(x.store);
-    if(x.mutation&&/^(ya|yes|y|true|1)$/i.test(String(x.mutation).trim()))a.mu.add(tk);
-    // Biaya reimbursement diulang pada setiap baris toko; jumlahkan satu kali per callsheet.
-    if(!a.rpTrips.has(tk)){
-      a.rpTrips.add(tk);
-      a.rp+=Number(x.reimbursement||0);
-    }
+    if(x.mutation&&/^(ya|yes|y|true|1)$/i.test(String(x.mutation).trim()))a.mu.add(x.trip||x.mutation);
+    a.rp+=Number(x.reimbursement||0);
   });
 
   const sortedAreas=Object.values(area)
@@ -1201,7 +1183,7 @@ function renderSummary(){
       const days=new Set(areaBaseRows.filter(x=>norm(x.area)===norm(item.area)).map(x=>summaryDateKey(x.date)).filter(Boolean)).size||1;
       return {
         area:item.area,
-        unitCount:item.unitDays.size,
+        unitCount:item.tr.size,
         totalUnit:Number(SUMMARY_AREA_TOTALS[item.area]||0)*days,
         ot:item.ot,
         storeCount:item.st.size,
@@ -1213,10 +1195,9 @@ function renderSummary(){
     .sort((a,b)=>b.rp-a.rp||b.unitCount-a.unitCount||a.area.localeCompare(b.area,'id'));
 
   id('areaSummaryTable').innerHTML='<thead><tr><th>Area</th><th>Total Unit</th><th>Unit</th><th>Overtime</th><th>Toko</th><th>Mutasi</th><th>Reimbursement</th></tr></thead><tbody>'+sortedAreas.map(k=>{
-    const isComplete=k.totalUnit>0&&k.unitCount===k.totalUnit;
-    const overCapacity=k.totalUnit>0&&k.unitCount>k.totalUnit;
-    const unitColor=overCapacity?'#dc2626':(isComplete?'#16a34a':'#2563eb');
-    return `<tr><td>${esc(k.area)}</td><td>${k.totalUnit}</td><td><span title="${overCapacity?'Melebihi kapasitas; periksa data kendaraan/tanggal':(isComplete?'Sesuai kapasitas':'Di bawah kapasitas')}" style="color:${unitColor};font-weight:700;">${k.unitCount}${overCapacity?' ⚠':''}</span></td><td>${k.ot}</td><td>${k.storeCount}</td><td>${k.mutCount}</td><td>Rp ${rp(k.rp)}</td></tr>`;
+    const isComplete=k.totalUnit>0&&k.unitCount>=k.totalUnit;
+    const unitColor=isComplete?'#16a34a':'#dc2626';
+    return `<tr><td>${esc(k.area)}</td><td>${k.totalUnit}</td><td><span style="color:${unitColor};font-weight:700;">${k.unitCount}</span></td><td>${k.ot}</td><td>${k.storeCount}</td><td>${k.mutCount}</td><td>Rp ${rp(k.rp)}</td></tr>`;
   }).join('')+'</tbody>';
 
   // Un-Report dihitung per tanggal, bukan berdasarkan gabungan semua tanggal.
@@ -1226,7 +1207,7 @@ function renderSummary(){
   const unreportTable=ensureUnreportPanel();
   if(unreportTable){
     const reportScopeRows=SUMMARY.filter(x=>
-      (!selWeek||normalizeWeekLabel(x.week)===normalizeWeekLabel(selWeek)||num(x.week)===num(selWeek))
+      (!selWeek||String(x.week||'').trim()===selWeek||num(x.week)===num(selWeek))
       &&(!selArea||norm(x.area)===norm(selArea))
       &&(!selDate||summaryDateKey(x.date)===selDate)
     );
@@ -1247,7 +1228,7 @@ function renderSummary(){
         if(cid)reportedSet.add(ar+'|cid|'+cid);
       });
       const weekRow=dateRows.find(x=>x.week)||reportScopeRows.find(x=>x.week);
-      const targetWeek=normalizeWeekLabel(selWeek||(weekRow?String(weekRow.week).trim():weekFromIsoDate(dateIso)));
+      const targetWeek=selWeek||(weekRow?String(weekRow.week).trim():weekFromIsoDate(dateIso));
       const seenMasterDriver=new Set();
       masterList.forEach(m=>{
         const areaName=String(m.area||'').trim();
@@ -1416,7 +1397,7 @@ id('choiceStore').onchange=()=>syncModeSelection('store');id('choiceMutation').o
 id('overtimeReason').addEventListener('focus',()=>refreshOvertimeReasons(true));id('overtimeReason').addEventListener('pointerdown',()=>refreshOvertimeReasons());id('addStore').onclick=()=>{storeCard();syncRitase()};
 id('area').onchange=refreshArea;id('date').onchange=()=>{const c=areaCrews().find(x=>String(x.crewId||'').toLowerCase()===String(id('crewId').value||'').trim().toLowerCase());if(c)autoTime(c)};id('helper').oninput=e=>e.target.value=proper(e.target.value);id('plate').oninput=e=>e.target.value=plate(e.target.value);id('timeOut').placeholder='HH:MM (00:00–24:00)';id('timeOut').setAttribute('inputmode','numeric');id('timeOut').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;updateOvertimeReason()};['kmStart','kmEnd'].forEach(x=>id(x).oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'');updateKmWarning()});id('mutation').onchange=()=>{const on=id('mutation').checked;id('mutationRows').classList.toggle('hidden',!on);if(on)mutationMarkup();else id('mutationRows').innerHTML='';updateStoreTollVisibility()};
 $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUpload':'odoEndUpload').click());[['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
-id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};id('back').onclick=()=>show(Math.max(1,step-1));id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Upload bukti sedang diproses, mohon jangan tutup aplikasi';submitBtn.textContent='Mengirim Data...';const x=await api('submit',payload());if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID antrean PDF.');id('result').classList.remove('hidden');id('result').innerHTML=`<b>Data tersimpan. PDF sedang dibuat di server...</b><div id="pdfStatus" class="pdfLoadingText">Menunggu proses PDF...</div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';poll(x.jobId)}catch(x){submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';id('overlay').classList.add('hidden');toast(x.message||'Gagal mengirim data.')}};
+id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};id('back').onclick=()=>show(Math.max(1,step-1));id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Data dan foto sedang disimpan';submitBtn.textContent='Mengirim Data...';const x=await api('submit',payload());if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Buat Callsheet?';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Permintaan pembuatan Callsheet PDF sedang dikirim...';try{const pr=await api('prioritizePdf',{jobId:x.jobId});if(pr&&pr.found===false){status.textContent='Data tersimpan. Callsheet PDF tetap di buat di file data area! Antrean otomatis tetap berjalan.';}else{status.textContent='Job PDF ditemukan. Callsheet PDF diprioritaskan.';}}catch(err){status.textContent='Data tersimpan. Callsheet PDF tetap di buat di file data area! Memeriksa antrean otomatis...';}poll(x.jobId)};}catch(x){submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';id('overlay').classList.add('hidden');toast(x.message||'Gagal mengirim data.')}};
 id('summaryBtn').onclick=openSummaryGate;id('summaryPinCancel').onclick=closeSummaryPin;id('summaryPinX').onclick=closeSummaryPin;id('summaryPinEnter').onclick=verifySummaryPin;id('summaryPinEye').onclick=()=>id('summaryPin').type=id('summaryPin').type==='password'?'text':'password';id('summaryPin').onkeydown=e=>{if(e.key==='Enter')verifySummaryPin()};id('summaryBack').onclick=closeSummary;id('summaryRefresh').onclick=refreshDashboardAll;id('summaryDate').onchange=()=>{renderSummary();renderDashboardCallsheetRows()};id('summaryWeek').onchange=renderSummary;id('summaryArea').onchange=()=>{fillSummaryFilters();renderSummary();renderDashboardCallsheetRows()};id('adminLock').onclick=openAdmin;id('modalCancel').onclick=closeAdmin;id('modalX').onclick=closeAdmin;id('modalEnter').onclick=verify;id('pinEye').onclick=()=>id('adminPin').type=id('adminPin').type==='password'?'text':'password';id('adminPin').onkeydown=e=>{if(e.key==='Enter')verify()};id('adminFill').onclick=autofill;
 updateDeviceClock();setInterval(updateDeviceClock,1000);startRealtimeMasterSync();
 (async()=>{
