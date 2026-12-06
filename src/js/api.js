@@ -5,7 +5,7 @@
  */
 
 const API_TIMEOUT_MS = 30000;
-const API_SUBMIT_TIMEOUT_MS = 18000;
+const API_SUBMIT_TIMEOUT_MS = 30000;
 
 export async function api(action, payload = {}) {
   const controller = new AbortController();

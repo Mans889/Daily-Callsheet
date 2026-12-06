@@ -1439,131 +1439,87 @@ id('area').onchange=refreshArea;id('date').onchange=()=>{const c=areaCrews().fin
 $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUpload':'odoEndUpload').click());[['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
 
 async function submitWithRecovery_(formPayload) {
-  // One stable id per user click. Every retry uses the same idempotency key.
   const requestId = (window.crypto && crypto.randomUUID)
     ? crypto.randomUUID()
     : ('req_' + Date.now() + '_' + Math.random().toString(36).slice(2));
   const body = Object.assign({}, formPayload, { requestId });
-
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const getStatus = async () => {
-    const state = await api('submitStatus', { requestId });
-    if (state && state.jobId) return state;
 
-    const status = String(state?.status || '').toUpperCase();
-    if (status === 'FAILED') {
-      const err = new Error(state.message || 'Submit gagal di server.');
-      err.submitConfirmedFailed = true;
-      throw err;
+  let accepted = false;
+  let response;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      response = await api('submit', body);
+      const st = String(response?.status || '').toUpperCase();
+      if (st === 'QUEUED' || st === 'PROCESSING' || st === 'AREA_QUEUED' || st === 'DONE') {
+        accepted = true;
+        break;
+      }
+      if (st === 'RETRY') {
+        await sleep(1200 + attempt * 700);
+        continue;
+      }
+      if (st === 'FAILED') throw new Error(response.message || 'Submit gagal.');
+      throw new Error(response?.message || 'Server tidak mengonfirmasi antrean submit.');
+    } catch (err) {
+      if (err?.submitConfirmedFailed) throw err;
+      const msg = String(err?.message || err || '');
+      const transient = /timeout|melewati batas waktu|tidak dapat menghubungi|HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(msg);
+      if (!transient) throw err;
+      // Response may have been lost after queue persistence; check same requestId.
+      await sleep(1200);
+      try {
+        const check = await api('submitStatus', { requestId });
+        const st = String(check?.status || '').toUpperCase();
+        if (st === 'QUEUED' || st === 'PROCESSING' || st === 'AREA_QUEUED' || st === 'DONE') {
+          response = check;
+          accepted = true;
+          break;
+        }
+        if (st === 'FAILED' || st === 'REVIEW_REQUIRED') throw new Error(check.message || st);
+      } catch (statusErr) {
+        if (/FAILED|REVIEW_REQUIRED/i.test(String(statusErr?.message || ''))) throw statusErr;
+      }
     }
+  }
+
+  if (!accepted) throw new Error('Server belum mengonfirmasi antrean. Jangan membuat transaksi baru; periksa status request yang sama.');
+
+  const started = Date.now();
+  let delay = 1200;
+  let lastStage = '';
+  while (Date.now() - started < 10 * 60 * 1000) {
+    const status = String(response?.status || '').toUpperCase();
+    if ((status === 'AREA_QUEUED' || status === 'DONE') && response.jobId) return response;
+    if (status === 'FAILED') throw new Error(response.message || 'Submit gagal diproses worker.');
     if (status === 'REVIEW_REQUIRED') {
-      const err = new Error(state.message || 'Status submit perlu diperiksa manual.');
+      const err = new Error(response.message || 'Status perlu diperiksa manual. Jangan submit ulang.');
       err.submitUncertain = true;
       throw err;
     }
-    return state || { status: 'UNKNOWN' };
-  };
 
-  // First attempt. RETRY means MasterRouter did not acquire its guard lock
-  // and therefore did NOT create PROCESSING; it must be submitted again.
-  let first;
-  try {
-    first = await api('submit', body);
-  } catch (err) {
-    const message = String(err?.message || err || '');
-    const ambiguous = /timeout|melewati batas waktu|tidak dapat menghubungi|HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(message);
-    if (!ambiguous) throw err;
-    // Server may still be processing; only query the same requestId.
-  }
-
-  if (first && first.jobId) return first;
-  let firstStatus = String(first?.status || '').toUpperCase();
-
-  // Explicit RETRY: safely retry same requestId. MasterRouter's ScriptLock
-  // serializes the ledger check, so duplicate concurrent POSTs cannot create
-  // a second transaction for this requestId.
-  if (firstStatus === 'RETRY') {
-    let retryDelay = 1200;
-    for (let attempt = 0; attempt < 8; attempt++) {
-      await sleep(retryDelay);
-      try {
-        const retry = await api('submit', body);
-        if (retry && retry.jobId) return retry;
-        const st = String(retry?.status || '').toUpperCase();
-        if (st === 'FAILED') {
-          const err = new Error(retry.message || 'Submit gagal di server.');
-          err.submitConfirmedFailed = true;
-          throw err;
-        }
-        if (st === 'PROCESSING') break;
-        if (st !== 'RETRY') {
-          throw new Error(retry?.message || 'Server belum mengonfirmasi submit.');
-        }
-      } catch (err) {
-        if (err?.submitConfirmedFailed) throw err;
-        const msg = String(err?.message || err || '');
-        if (!/timeout|melewati batas waktu|tidak dapat menghubungi|HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(msg)) throw err;
-        // Ambiguous response: switch to status checks, never mint a new ID.
-        break;
-      }
-      retryDelay = Math.min(5000, retryDelay + 700);
+    const overlaySmall = id('overlay')?.querySelector('small');
+    const stageText = response?.stage || response?.message || 'Menunggu worker memproses transaksi';
+    if (overlaySmall && stageText !== lastStage) {
+      overlaySmall.textContent = stageText;
+      lastStage = stageText;
     }
-  } else if (first && firstStatus !== 'PROCESSING') {
-    throw new Error(first.message || 'Server belum mengonfirmasi submit.');
-  }
 
-  // Poll status. If NOT_FOUND persists, retry the SAME requestId once because
-  // no idempotency ledger exists yet. If the original request later arrives,
-  // the server-side lock/ledger ensures only one execution proceeds.
-  const started = Date.now();
-  let delay = 1500;
-  let notFoundCount = 0;
-  let sameIdRetrySent = firstStatus === 'RETRY';
-  let retryAfterNotFound = false;
-
-  while (Date.now() - started < 180000) {
     await sleep(delay);
     try {
-      const state = await getStatus();
-      const status = String(state?.status || '').toUpperCase();
-
-      if (status === 'NOT_FOUND') {
-        notFoundCount++;
-        if (notFoundCount >= 2 && !sameIdRetrySent) {
-          sameIdRetrySent = true;
-          retryAfterNotFound = true;
-          const retry = await api('submit', body);
-          if (retry && retry.jobId) return retry;
-          const retryStatus = String(retry?.status || '').toUpperCase();
-          if (retryStatus === 'FAILED') {
-            const err = new Error(retry.message || 'Submit gagal di server.');
-            err.submitConfirmedFailed = true;
-            throw err;
-          }
-          if (retryStatus !== 'PROCESSING' && retryStatus !== 'RETRY') {
-            throw new Error(retry?.message || 'Server belum mengonfirmasi submit.');
-          }
-        }
-      } else if (status === 'PROCESSING' || status === 'RETRY') {
-        notFoundCount = 0;
-      }
+      response = await api('submitStatus', { requestId });
     } catch (err) {
-      // Do not swallow terminal statuses. Previous version swallowed
-      // REVIEW_REQUIRED and kept the overlay spinning until the 180s timeout.
-      if (err?.submitConfirmedFailed || err?.submitUncertain) throw err;
-      // Transient network/status errors are retried without changing requestId.
+      // Transient status polling error; keep the same request ID and continue.
     }
-    delay = Math.min(5000, delay + 500);
+    delay = Math.min(5000, delay + 400);
   }
 
-  const uncertain = new Error(
-    'Status submit belum bisa dipastikan. Jangan tekan Submit lagi. Periksa data di Spreadsheet sebelum mengirim ulang.'
-  );
+  const uncertain = new Error('Worker belum menyelesaikan pengiriman ke Area. Jangan tekan Submit ulang; periksa status transaksi terlebih dahulu.');
   uncertain.submitUncertain = true;
   throw uncertain;
 }
 
-id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};id('back').onclick=()=>show(Math.max(1,step-1));id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();const photoPayloadCheck=payload();const missingPhotoPayload=[];if(id('odoStartUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.start)missingPhotoPayload.push('Odometer awal');if(id('odoEndUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.end)missingPhotoPayload.push('Odometer akhir');photoPayloadCheck.stores.forEach((store,i)=>{const card=$$('.storeCard')[i];card?.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost;const chosen=!!(row.querySelector('.fu')?.files?.length||row.querySelector('.fc')?.files?.length);if(chosen&&!store.photos?.[key])missingPhotoPayload.push('Rit '+(i+1)+' '+key);});});if(missingPhotoPayload.length)throw new Error('Foto belum masuk payload: '+missingPhotoPayload.join(', '));if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Data dan foto sedang disimpan';submitBtn.textContent='Mengirim Data...';const x=await submitWithRecovery_(payload());if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Memeriksa PDF...';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Mengambil status dan link PDF yang sudah tersimpan di Sheet Area...';try{const existing=await api('status',{jobId:x.jobId});if(existing&&String(existing.status||'').toUpperCase()==='DONE'&&existing.pdfUrl){const url=downloadUrl(existing.pdfUrl);status.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return;}if(existing&&String(existing.status||'').toUpperCase().startsWith('ERROR')){status.textContent='PDF gagal diproses: '+(existing.message||existing.status);return;}status.textContent='PDF belum tersedia. Memantau status file yang sama di Sheet Area...';poll(x.jobId);}catch(err){status.textContent='Belum bisa membaca status PDF. Mencoba memeriksa ulang data yang sama...';poll(x.jobId);}};}catch(x){id('overlay').classList.add('hidden');if(x&&x.submitUncertain){submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Memeriksa Status Submit';toast(x.message||'Status submit belum pasti. Jangan kirim ulang.');}else{submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';toast(x.message||'Gagal mengirim data.')}}};
+id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};id('back').onclick=()=>show(Math.max(1,step-1));id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();const photoPayloadCheck=payload();const missingPhotoPayload=[];if(id('odoStartUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.start)missingPhotoPayload.push('Odometer awal');if(id('odoEndUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.end)missingPhotoPayload.push('Odometer akhir');photoPayloadCheck.stores.forEach((store,i)=>{const card=$$('.storeCard')[i];card?.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost;const chosen=!!(row.querySelector('.fu')?.files?.length||row.querySelector('.fc')?.files?.length);if(chosen&&!store.photos?.[key])missingPhotoPayload.push('Rit '+(i+1)+' '+key);});});if(missingPhotoPayload.length)throw new Error('Foto belum masuk payload: '+missingPhotoPayload.join(', '));if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Transaksi diterima, menunggu worker memproses foto dan data';submitBtn.textContent='Mengirim Data...';const x=await submitWithRecovery_(payload());if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Memeriksa PDF...';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Mengambil status dan link PDF yang sudah tersimpan di Sheet Area...';try{const existing=await api('status',{jobId:x.jobId});if(existing&&String(existing.status||'').toUpperCase()==='DONE'&&existing.pdfUrl){const url=downloadUrl(existing.pdfUrl);status.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return;}if(existing&&String(existing.status||'').toUpperCase().startsWith('ERROR')){status.textContent='PDF gagal diproses: '+(existing.message||existing.status);return;}status.textContent='PDF belum tersedia. Memantau status file yang sama di Sheet Area...';poll(x.jobId);}catch(err){status.textContent='Belum bisa membaca status PDF. Mencoba memeriksa ulang data yang sama...';poll(x.jobId);}};}catch(x){id('overlay').classList.add('hidden');if(x&&x.submitUncertain){submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Memeriksa Status Submit';toast(x.message||'Status submit belum pasti. Jangan kirim ulang.');}else{submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';toast(x.message||'Gagal mengirim data.')}}};
 id('summaryBtn').onclick=openSummaryGate;id('summaryPinCancel').onclick=closeSummaryPin;id('summaryPinX').onclick=closeSummaryPin;id('summaryPinEnter').onclick=verifySummaryPin;id('summaryPinEye').onclick=()=>id('summaryPin').type=id('summaryPin').type==='password'?'text':'password';id('summaryPin').onkeydown=e=>{if(e.key==='Enter')verifySummaryPin()};id('summaryBack').onclick=closeSummary;id('summaryRefresh').onclick=refreshDashboardAll;id('summaryDate').onchange=()=>{renderSummary();renderDashboardCallsheetRows()};id('summaryWeek').onchange=renderSummary;id('summaryArea').onchange=()=>{fillSummaryFilters();renderSummary();renderDashboardCallsheetRows()};id('adminLock').onclick=openAdmin;id('modalCancel').onclick=closeAdmin;id('modalX').onclick=closeAdmin;id('modalEnter').onclick=verify;id('pinEye').onclick=()=>id('adminPin').type=id('adminPin').type==='password'?'text':'password';id('adminPin').onkeydown=e=>{if(e.key==='Enter')verify()};id('adminFill').onclick=autofill;
 updateDeviceClock();setInterval(updateDeviceClock,1000);startRealtimeMasterSync();
 (async()=>{
