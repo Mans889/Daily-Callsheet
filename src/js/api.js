@@ -43,12 +43,16 @@ export async function api(action, payload = {}) {
       );
     }
 
-    if (!response.ok || result.ok === false) {
-      throw new Error(
+    // submitStatus must return FAILED/REVIEW_REQUIRED as data.
+    // Throwing here would hide the server state from submitWithRecovery_().
+    if (!response.ok || (result.ok === false && action !== "submitStatus")) {
+      const error = new Error(
         result.message ||
         result.error ||
         `Request "${action}" gagal (HTTP ${response.status}).`
       );
+      error.apiResponse = result;
+      throw error;
     }
 
     return result;

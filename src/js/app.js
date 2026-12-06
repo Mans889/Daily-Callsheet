@@ -1407,8 +1407,9 @@ async function submitWithRecovery_(formPayload) {
   try {
     const first = await api('submit', body);
     if (first && first.jobId) return first;
-    if (first && first.status === 'PROCESSING') {
-      // Continue below and poll the same request id.
+    if (first && (first.status === 'PROCESSING' || first.status === 'RETRY')) {
+      // Continue below. RETRY means the server could not acquire the guard lock;
+      // a later attempt with this exact requestId remains idempotent.
     } else {
       throw new Error(first?.message || 'Server belum mengonfirmasi submit.');
     }
@@ -1422,6 +1423,8 @@ async function submitWithRecovery_(formPayload) {
 
   const started = Date.now();
   let delay = 1800;
+  let notFoundChecks = 0;
+  let sameIdRetrySent = false;
   while (Date.now() - started < 180000) {
     await new Promise(resolve => setTimeout(resolve, delay));
     try {
@@ -1431,6 +1434,11 @@ async function submitWithRecovery_(formPayload) {
       if (status === 'FAILED') {
         const err = new Error(state.message || 'Submit gagal di server.');
         err.submitConfirmedFailed = true;
+        throw err;
+      }
+      if (status === 'REVIEW_REQUIRED') {
+        const err = new Error(state.message || 'Status submit perlu diperiksa manual.');
+        err.submitUncertain = true;
         throw err;
       }
       if (status === 'NOT_FOUND') {
