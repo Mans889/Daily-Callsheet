@@ -1439,54 +1439,119 @@ id('area').onchange=refreshArea;id('date').onchange=()=>{const c=areaCrews().fin
 $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUpload':'odoEndUpload').click());[['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
 
 async function submitWithRecovery_(formPayload) {
+  // One stable id per user click. Every retry uses the same idempotency key.
   const requestId = (window.crypto && crypto.randomUUID)
     ? crypto.randomUUID()
     : ('req_' + Date.now() + '_' + Math.random().toString(36).slice(2));
   const body = Object.assign({}, formPayload, { requestId });
 
-  try {
-    const first = await api('submit', body);
-    if (first && first.jobId) return first;
-    if (first && (first.status === 'PROCESSING' || first.status === 'RETRY')) {
-      // Continue below. RETRY means the server could not acquire the guard lock;
-      // a later attempt with this exact requestId remains idempotent.
-    } else {
-      throw new Error(first?.message || 'Server belum mengonfirmasi submit.');
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const getStatus = async () => {
+    const state = await api('submitStatus', { requestId });
+    if (state && state.jobId) return state;
+
+    const status = String(state?.status || '').toUpperCase();
+    if (status === 'FAILED') {
+      const err = new Error(state.message || 'Submit gagal di server.');
+      err.submitConfirmedFailed = true;
+      throw err;
     }
-  } catch (firstError) {
-    const message = String(firstError?.message || firstError || '');
+    if (status === 'REVIEW_REQUIRED') {
+      const err = new Error(state.message || 'Status submit perlu diperiksa manual.');
+      err.submitUncertain = true;
+      throw err;
+    }
+    return state || { status: 'UNKNOWN' };
+  };
+
+  // First attempt. RETRY means MasterRouter did not acquire its guard lock
+  // and therefore did NOT create PROCESSING; it must be submitted again.
+  let first;
+  try {
+    first = await api('submit', body);
+  } catch (err) {
+    const message = String(err?.message || err || '');
     const ambiguous = /timeout|melewati batas waktu|tidak dapat menghubungi|HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(message);
-    if (!ambiguous) throw firstError;
-    // A timeout/502/503/504 is ambiguous: server may already have saved data.
-    // Never issue a second submit; only query the idempotency status.
+    if (!ambiguous) throw err;
+    // Server may still be processing; only query the same requestId.
   }
 
+  if (first && first.jobId) return first;
+  let firstStatus = String(first?.status || '').toUpperCase();
+
+  // Explicit RETRY: safely retry same requestId. MasterRouter's ScriptLock
+  // serializes the ledger check, so duplicate concurrent POSTs cannot create
+  // a second transaction for this requestId.
+  if (firstStatus === 'RETRY') {
+    let retryDelay = 1200;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await sleep(retryDelay);
+      try {
+        const retry = await api('submit', body);
+        if (retry && retry.jobId) return retry;
+        const st = String(retry?.status || '').toUpperCase();
+        if (st === 'FAILED') {
+          const err = new Error(retry.message || 'Submit gagal di server.');
+          err.submitConfirmedFailed = true;
+          throw err;
+        }
+        if (st === 'PROCESSING') break;
+        if (st !== 'RETRY') {
+          throw new Error(retry?.message || 'Server belum mengonfirmasi submit.');
+        }
+      } catch (err) {
+        if (err?.submitConfirmedFailed) throw err;
+        const msg = String(err?.message || err || '');
+        if (!/timeout|melewati batas waktu|tidak dapat menghubungi|HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(msg)) throw err;
+        // Ambiguous response: switch to status checks, never mint a new ID.
+        break;
+      }
+      retryDelay = Math.min(5000, retryDelay + 700);
+    }
+  } else if (first && firstStatus !== 'PROCESSING') {
+    throw new Error(first.message || 'Server belum mengonfirmasi submit.');
+  }
+
+  // Poll status. If NOT_FOUND persists, retry the SAME requestId once because
+  // no idempotency ledger exists yet. If the original request later arrives,
+  // the server-side lock/ledger ensures only one execution proceeds.
   const started = Date.now();
-  let delay = 1800;
-  let notFoundChecks = 0;
-  let sameIdRetrySent = false;
+  let delay = 1500;
+  let notFoundCount = 0;
+  let sameIdRetrySent = firstStatus === 'RETRY';
+  let retryAfterNotFound = false;
+
   while (Date.now() - started < 180000) {
-    await new Promise(resolve => setTimeout(resolve, delay));
+    await sleep(delay);
     try {
-      const state = await api('submitStatus', { requestId });
-      if (state && state.jobId) return state;
+      const state = await getStatus();
       const status = String(state?.status || '').toUpperCase();
-      if (status === 'FAILED') {
-        const err = new Error(state.message || 'Submit gagal di server.');
-        err.submitConfirmedFailed = true;
-        throw err;
-      }
-      if (status === 'REVIEW_REQUIRED') {
-        const err = new Error(state.message || 'Status submit perlu diperiksa manual.');
-        err.submitUncertain = true;
-        throw err;
-      }
+
       if (status === 'NOT_FOUND') {
-        // First request may still be crossing the proxy boundary. Keep checking.
+        notFoundCount++;
+        if (notFoundCount >= 2 && !sameIdRetrySent) {
+          sameIdRetrySent = true;
+          retryAfterNotFound = true;
+          const retry = await api('submit', body);
+          if (retry && retry.jobId) return retry;
+          const retryStatus = String(retry?.status || '').toUpperCase();
+          if (retryStatus === 'FAILED') {
+            const err = new Error(retry.message || 'Submit gagal di server.');
+            err.submitConfirmedFailed = true;
+            throw err;
+          }
+          if (retryStatus !== 'PROCESSING' && retryStatus !== 'RETRY') {
+            throw new Error(retry?.message || 'Server belum mengonfirmasi submit.');
+          }
+        }
+      } else if (status === 'PROCESSING' || status === 'RETRY') {
+        notFoundCount = 0;
       }
     } catch (err) {
-      if (err && err.submitConfirmedFailed) throw err;
-      // Transient status-check errors are retried; do not resend submit.
+      // Do not swallow terminal statuses. Previous version swallowed
+      // REVIEW_REQUIRED and kept the overlay spinning until the 180s timeout.
+      if (err?.submitConfirmedFailed || err?.submitUncertain) throw err;
+      // Transient network/status errors are retried without changing requestId.
     }
     delay = Math.min(5000, delay + 500);
   }
