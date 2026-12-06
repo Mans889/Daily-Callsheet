@@ -5,12 +5,14 @@
  */
 
 const API_TIMEOUT_MS = 30000;
+const API_SUBMIT_TIMEOUT_MS = 18000;
 
 export async function api(action, payload = {}) {
   const controller = new AbortController();
+  const requestTimeout = action === "submit" ? API_SUBMIT_TIMEOUT_MS : API_TIMEOUT_MS;
   const timeoutId = setTimeout(
     () => controller.abort(),
-    API_TIMEOUT_MS
+    requestTimeout
   );
 
   try {
@@ -53,7 +55,7 @@ export async function api(action, payload = {}) {
   } catch (error) {
     if (error?.name === "AbortError") {
       throw new Error(
-        `Request "${action}" melewati batas waktu ${API_TIMEOUT_MS / 1000} detik. Periksa koneksi proxy dan Google Apps Script.`
+        `Request "${action}" melewati batas waktu ${requestTimeout / 1000} detik. Status submit akan diperiksa tanpa mengirim transaksi baru.`
       );
     }
 

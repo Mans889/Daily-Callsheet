@@ -1397,7 +1397,60 @@ id('choiceStore').onchange=()=>syncModeSelection('store');id('choiceMutation').o
 id('overtimeReason').addEventListener('focus',()=>refreshOvertimeReasons(true));id('overtimeReason').addEventListener('pointerdown',()=>refreshOvertimeReasons());id('addStore').onclick=()=>{storeCard();syncRitase()};
 id('area').onchange=refreshArea;id('date').onchange=()=>{const c=areaCrews().find(x=>String(x.crewId||'').toLowerCase()===String(id('crewId').value||'').trim().toLowerCase());if(c)autoTime(c)};id('helper').oninput=e=>e.target.value=proper(e.target.value);id('plate').oninput=e=>e.target.value=plate(e.target.value);id('timeOut').placeholder='HH:MM (00:00–24:00)';id('timeOut').setAttribute('inputmode','numeric');id('timeOut').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;updateOvertimeReason()};['kmStart','kmEnd'].forEach(x=>id(x).oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'');updateKmWarning()});id('mutation').onchange=()=>{const on=id('mutation').checked;id('mutationRows').classList.toggle('hidden',!on);if(on)mutationMarkup();else id('mutationRows').innerHTML='';updateStoreTollVisibility()};
 $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUpload':'odoEndUpload').click());[['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
-id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};id('back').onclick=()=>show(Math.max(1,step-1));id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Data dan foto sedang disimpan';submitBtn.textContent='Mengirim Data...';const x=await api('submit',payload());if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Memeriksa PDF...';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Mengambil status dan link PDF yang sudah tersimpan di Sheet Area...';try{const existing=await api('status',{jobId:x.jobId});if(existing&&String(existing.status||'').toUpperCase()==='DONE'&&existing.pdfUrl){const url=downloadUrl(existing.pdfUrl);status.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return;}if(existing&&String(existing.status||'').toUpperCase().startsWith('ERROR')){status.textContent='PDF gagal diproses: '+(existing.message||existing.status);return;}status.textContent='PDF belum tersedia. Memantau status file yang sama di Sheet Area...';poll(x.jobId);}catch(err){status.textContent='Belum bisa membaca status PDF. Mencoba memeriksa ulang data yang sama...';poll(x.jobId);}};}catch(x){submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';id('overlay').classList.add('hidden');toast(x.message||'Gagal mengirim data.')}};
+
+async function submitWithRecovery_(formPayload) {
+  const requestId = (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : ('req_' + Date.now() + '_' + Math.random().toString(36).slice(2));
+  const body = Object.assign({}, formPayload, { requestId });
+
+  try {
+    const first = await api('submit', body);
+    if (first && first.jobId) return first;
+    if (first && first.status === 'PROCESSING') {
+      // Continue below and poll the same request id.
+    } else {
+      throw new Error(first?.message || 'Server belum mengonfirmasi submit.');
+    }
+  } catch (firstError) {
+    const message = String(firstError?.message || firstError || '');
+    const ambiguous = /timeout|melewati batas waktu|tidak dapat menghubungi|HTTP 502|HTTP 503|HTTP 504|Failed to fetch|NetworkError/i.test(message);
+    if (!ambiguous) throw firstError;
+    // A timeout/502/503/504 is ambiguous: server may already have saved data.
+    // Never issue a second submit; only query the idempotency status.
+  }
+
+  const started = Date.now();
+  let delay = 1800;
+  while (Date.now() - started < 180000) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      const state = await api('submitStatus', { requestId });
+      if (state && state.jobId) return state;
+      const status = String(state?.status || '').toUpperCase();
+      if (status === 'FAILED') {
+        const err = new Error(state.message || 'Submit gagal di server.');
+        err.submitConfirmedFailed = true;
+        throw err;
+      }
+      if (status === 'NOT_FOUND') {
+        // First request may still be crossing the proxy boundary. Keep checking.
+      }
+    } catch (err) {
+      if (err && err.submitConfirmedFailed) throw err;
+      // Transient status-check errors are retried; do not resend submit.
+    }
+    delay = Math.min(5000, delay + 500);
+  }
+
+  const uncertain = new Error(
+    'Status submit belum bisa dipastikan. Jangan tekan Submit lagi. Periksa data di Spreadsheet sebelum mengirim ulang.'
+  );
+  uncertain.submitUncertain = true;
+  throw uncertain;
+}
+
+id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};id('back').onclick=()=>show(Math.max(1,step-1));id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Data dan foto sedang disimpan';submitBtn.textContent='Mengirim Data...';const x=await submitWithRecovery_(payload());if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Memeriksa PDF...';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Mengambil status dan link PDF yang sudah tersimpan di Sheet Area...';try{const existing=await api('status',{jobId:x.jobId});if(existing&&String(existing.status||'').toUpperCase()==='DONE'&&existing.pdfUrl){const url=downloadUrl(existing.pdfUrl);status.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return;}if(existing&&String(existing.status||'').toUpperCase().startsWith('ERROR')){status.textContent='PDF gagal diproses: '+(existing.message||existing.status);return;}status.textContent='PDF belum tersedia. Memantau status file yang sama di Sheet Area...';poll(x.jobId);}catch(err){status.textContent='Belum bisa membaca status PDF. Mencoba memeriksa ulang data yang sama...';poll(x.jobId);}};}catch(x){id('overlay').classList.add('hidden');if(x&&x.submitUncertain){submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Memeriksa Status Submit';toast(x.message||'Status submit belum pasti. Jangan kirim ulang.');}else{submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';toast(x.message||'Gagal mengirim data.')}}};
 id('summaryBtn').onclick=openSummaryGate;id('summaryPinCancel').onclick=closeSummaryPin;id('summaryPinX').onclick=closeSummaryPin;id('summaryPinEnter').onclick=verifySummaryPin;id('summaryPinEye').onclick=()=>id('summaryPin').type=id('summaryPin').type==='password'?'text':'password';id('summaryPin').onkeydown=e=>{if(e.key==='Enter')verifySummaryPin()};id('summaryBack').onclick=closeSummary;id('summaryRefresh').onclick=refreshDashboardAll;id('summaryDate').onchange=()=>{renderSummary();renderDashboardCallsheetRows()};id('summaryWeek').onchange=renderSummary;id('summaryArea').onchange=()=>{fillSummaryFilters();renderSummary();renderDashboardCallsheetRows()};id('adminLock').onclick=openAdmin;id('modalCancel').onclick=closeAdmin;id('modalX').onclick=closeAdmin;id('modalEnter').onclick=verify;id('pinEye').onclick=()=>id('adminPin').type=id('adminPin').type==='password'?'text':'password';id('adminPin').onkeydown=e=>{if(e.key==='Enter')verify()};id('adminFill').onclick=autofill;
 updateDeviceClock();setInterval(updateDeviceClock,1000);startRealtimeMasterSync();
 (async()=>{
