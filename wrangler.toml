@@ -1,0 +1,4 @@
+# Cloudflare Pages project configuration
+name = "report-pengiriman"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-06"
