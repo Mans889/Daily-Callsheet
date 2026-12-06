@@ -701,7 +701,133 @@ function payload(){
 function dateId(v){const d=new Date(v+'T00:00:00');return new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}).format(d).replace(/\//g,'-')}
 function summary(){const p=payload(),total=p.stores.reduce((a,s)=>a+Object.values(s.costs).reduce((x,y)=>x+y,0),0),standbyHtml=p.standby?`<h3>Standby</h3><div class="storeReview"><span class="ritLabel">Standby</span><div><div class="line1"><b>${esc(id('standbyJobOrder')?.value?cleanJobOrder(id('standbyJobOrder').value):'-')}</b></div></div></div>`:'',mutationHtml=p.mutation.enabled?`<h3>Detail Mutasi</h3><div class="storeReview mutationCompact"><span class="ritLabel">Mutasi</span><div><div class="line1"><b>${esc(p.mutation.jobOrder||'-')}</b></div><div class="routeText">${esc(p.mutation.from)} → ${esc((p.mutation.destinations||[]).join(' | '))}</div><div class="costChips"><span class="costChip">Toll Mutasi Rp ${rp(p.mutation.toll)}</span></div></div><b>Rp ${rp(p.mutation.toll)}</b></div>`:'';id('summary').innerHTML=`<div class="reviewHero"><div class="reviewStat"><small>Ritase</small><b>${p.stores.length}</b></div><div class="reviewStat"><small>Toko</small><b>${p.stores.length}</b></div><div class="reviewStat"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div><div class="reviewStat"><small>Total Biaya</small><b>Rp ${rp(total)}</b></div></div><div class="summaryStack"><div class="summaryDetail summaryDate"><small>Tanggal Pengiriman</small><b>${esc(dateId(p.header.date))}</b></div><div class="summaryPair"><div class="summaryDetail"><small>Area</small><b>${esc(p.header.area)}</b></div><div class="summaryDetail"><small>Nomor Polisi</small><b>${esc(p.header.plate)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Crew ID</small><b>${esc(p.header.crewId)}</b></div><div class="summaryDetail"><small>Nama Driver</small><b>${esc(p.header.driver)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Nama Helper</small><b>${esc(p.header.helper||'-')}</b></div><div class="summaryDetail"><small>Vendor</small><b>${esc(p.header.vendor)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Jam Masuk</small><b>${esc(p.header.timeIn)}</b></div><div class="summaryDetail"><small>Jam Pulang</small><b>${esc(p.header.timeOut)}</b></div></div><div class="summaryDetail"><small>Tipe Unit</small><b>${esc(p.header.unit)}</b></div><div class="summaryPair"><div class="summaryDetail"><small>KM Awal</small><b>${esc(p.header.kmStart)}</b></div><div class="summaryDetail"><small>KM Akhir</small><b>${esc(p.header.kmEnd)}</b></div></div><div class="summaryDetail"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div></div>${p.stores.length?'<h3>Rincian Ritase & Biaya</h3>':''}${p.stores.map((s,i)=>`<div class="storeReview"><span class="ritLabel">Rit ${s.ritase}</span><div><div class="line1"><b>${esc(s.jobOrder||'-')}</b></div><div class="line1"><span>${esc(s.id)} · ${esc(s.name)}</span></div><div class="costChips"><span class="costChip">TKBM Rp ${rp(s.costs.tkbm)}</span><span class="costChip">Parkir Rp ${rp(s.costs.parking)}</span><span class="costChip">Giro Rp ${rp(s.costs.giro)}</span><span class="costChip">Keamanan Rp ${rp(s.costs.security)}</span><span class="costChip">Tol Rp ${rp(s.costs.toll)}</span><span class="costChip">Lain Rp ${rp(s.costs.other)}</span></div></div><b>Rp ${rp(Object.values(s.costs).reduce((a,b)=>a+b,0))}</b></div>`).join('')}${p.deliverySfp?'<h3>Delivery SFP</h3>'+p.sfpStores.map((x,i)=>`<div class="storeReview"><span class="ritLabel">Toko ${i+1}</span><div><b>${esc(x.jobOrder||'-')}</b><div>${esc(x.name)} · ${esc(x.storeArea)}</div></div></div>`).join(''):''}${mutationHtml}${standbyHtml}`}
 function downloadUrl(u){const m=String(u).match(/[-\w]{25,}/);return m?`https://drive.google.com/uc?export=download&id=${m[0]}`:u}
-async function poll(job){let delay=3500,failures=0,lastStatus='PENDING';while(true){await new Promise(r=>setTimeout(r,delay));try{const x=await api('status',{jobId:job});failures=0;lastStatus=String(x.status||'PENDING').toUpperCase();const statusEl=id('pdfStatus');if(lastStatus==='DONE'){const url=downloadUrl(x.pdfUrl);if(statusEl)statusEl.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return}if(lastStatus==='NOT_FOUND'){if(statusEl)statusEl.textContent='Data tersimpan. Callsheet PDF tetap di buat di file data area! Antrean sedang disinkronkan...';delay=7000;continue}if(lastStatus.startsWith('ERROR')){if(statusEl)statusEl.textContent='PDF gagal diproses: '+(x.message||lastStatus);return}if(statusEl)statusEl.textContent=lastStatus==='PROCESSING'?'PDF sedang dibuat...':'Antrean PDF sedang menunggu...';delay=5000}catch(err){failures++;const statusEl=id('pdfStatus');if(statusEl)statusEl.textContent='Koneksi ke server terganggu. Mencoba kembali ('+failures+')...';delay=Math.min(12000,3500+failures*1500)}}}
+async function poll(job) {
+  let delay = 3500;
+  let failures = 0;
+  let notFoundCount = 0;
+  let lastStatus = 'PENDING';
+
+  const statusEl = id('pdfStatus');
+
+  const setStatus = (message) => {
+    if (statusEl) statusEl.textContent = message;
+  };
+
+  while (true) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+
+    try {
+      const response = await api('status', {
+        jobId: job
+      });
+
+      failures = 0;
+
+      const x = response?.data || response?.result || response || {};
+
+      lastStatus = String(x.status || 'PENDING')
+        .trim()
+        .toUpperCase();
+
+      // Job belum ditemukan pada Worker.
+      if (
+        x.found === false ||
+        lastStatus === 'NOT_FOUND'
+      ) {
+        notFoundCount++;
+
+        if (lastStatus === 'UNKNOWN_SHARD') {
+          setStatus(
+            'Worker Area tidak ditemukan. Periksa prefix Job ID di MasterRouter.'
+          );
+          return;
+        }
+
+        setStatus(
+          'Data tersimpan. Menunggu sinkronisasi antrean Worker Area...'
+        );
+
+        delay = Math.min(10000, 4000 + notFoundCount * 1000);
+        continue;
+      }
+
+      notFoundCount = 0;
+
+      // PDF sudah selesai dibuat.
+      if (lastStatus === 'DONE') {
+        const pdfUrl = String(x.pdfUrl || '').trim();
+
+        // Tunggu jika status DONE sudah masuk tetapi URL belum terbaca.
+        if (!pdfUrl || pdfUrl === 'Generated') {
+          setStatus(
+            'PDF selesai dibuat. Sedang mengambil link PDF...'
+          );
+          delay = 2500;
+          continue;
+        }
+
+        const url = downloadUrl(pdfUrl);
+
+        if (statusEl) {
+          statusEl.innerHTML =
+            '<b style="color:#15803d">✓ PDF Berhasil Dibuat!</b>' +
+            '<br>' +
+            '<a class="pdfBtn downloadBtn pdfReadyBtn" ' +
+            'href="' + esc(url) + '" ' +
+            'target="_blank" rel="noopener">' +
+            '⬇ Download PDF</a>';
+        }
+
+        return;
+      }
+
+      // PDF sedang dikerjakan.
+      if (
+        lastStatus === 'PROCESSING' ||
+        lastStatus === 'RUNNING'
+      ) {
+        setStatus('PDF sedang dibuat oleh Worker Area...');
+        delay = 4000;
+        continue;
+      }
+
+      // Antrean masih menunggu.
+      if (
+        lastStatus === 'PENDING' ||
+        lastStatus === 'QUEUED'
+      ) {
+        setStatus('Antrean PDF sedang menunggu Worker...');
+        delay = 5000;
+        continue;
+      }
+
+      // Proses gagal.
+      if (
+        lastStatus.startsWith('ERROR') ||
+        lastStatus === 'FAILED'
+      ) {
+        setStatus(
+          'PDF gagal diproses: ' +
+          (x.message || x.error || x.detail || lastStatus)
+        );
+        return;
+      }
+
+      setStatus('Memeriksa status PDF: ' + lastStatus);
+      delay = 5000;
+
+    } catch (err) {
+      failures++;
+
+      setStatus(
+        'Koneksi status Worker terganggu. Mencoba kembali (' +
+        failures + ')...'
+      );
+
+      delay = Math.min(12000, 3500 + failures * 1500);
+    }
+  }
+}
 function summaryDateKey(v){if(!v)return'';if(Object.prototype.toString.call(v)==='[object Date]'&&!isNaN(v)){return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0')}const s=String(v).trim();let m=s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');m=s.match(/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');const d=new Date(s);return isNaN(d)?'':d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function formatSummaryDateLabel(iso){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${m[3]}-${m[2]}-${m[1]}`:iso}
 function weekFromIsoDate(iso){
