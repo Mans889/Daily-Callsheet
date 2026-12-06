@@ -1451,6 +1451,11 @@ async function submitWithRecovery_(formPayload) {
     try {
       response = await api('submit', body);
       const st = String(response?.status || '').toUpperCase();
+      if (st === 'QUEUED_NO_TRIGGER') {
+        const err = new Error(response.message || 'Antrean tersimpan, tetapi worker belum aktif. Jalankan INSTALL_SUBMIT_QUEUE_WORKER() di project MASTER.');
+        err.submitUncertain = true;
+        throw err;
+      }
       if (st === 'QUEUED' || st === 'PROCESSING' || st === 'AREA_QUEUED' || st === 'DONE') {
         accepted = true;
         break;
@@ -1492,6 +1497,11 @@ async function submitWithRecovery_(formPayload) {
     const status = String(response?.status || '').toUpperCase();
     if ((status === 'AREA_QUEUED' || status === 'DONE') && response.jobId) return response;
     if (status === 'FAILED') throw new Error(response.message || 'Submit gagal diproses worker.');
+    if (status === 'QUEUED_NO_TRIGGER') {
+      const err = new Error(response.message || 'Antrean tersimpan, tetapi worker belum aktif. Jalankan INSTALL_SUBMIT_QUEUE_WORKER() di project MASTER.');
+      err.submitUncertain = true;
+      throw err;
+    }
     if (status === 'REVIEW_REQUIRED') {
       const err = new Error(response.message || 'Status perlu diperiksa manual. Jangan submit ulang.');
       err.submitUncertain = true;
