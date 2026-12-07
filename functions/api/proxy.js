@@ -1,14 +1,14 @@
 /**
- * Cloudflare Pages Function: POST /api/proxy
+ * REPORT PENGIRIMAN - CLOUDFLARE PAGES FUNCTION
+ * Route: POST /api/proxy
  *
- * CALLSHEET_GAS_URL              = endpoint Apps Script lama (MasterRouter/submit)
- * CALLSHEET_DASHBOARD_GAS_URL    = endpoint Web App project DASHBOARD AREA
- * CALLSHEET_API_TOKEN            = token API yang sama untuk kedua endpoint
+ * Set these as Cloudflare Pages environment variables:
+ *   CALLSHEET_GAS_URL
+ *   CALLSHEET_API_TOKEN (mark as Secret)
  *
- * Submit dan submitStatus tetap menuju MasterRouter agar penerimaan transaksi
- * ke 11 Area Worker tidak berubah. Semua action dashboard/summary/monitor
- * menuju project DASHBOARD AREA.
+ * Google Apps Script backend and request contract are unchanged.
  */
+
 const NO_CACHE = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
   "Pragma": "no-cache",
@@ -25,40 +25,43 @@ export async function onRequest({ request, env }) {
     return new Response(JSON.stringify({
       ok: false,
       message: "Method not allowed. Endpoint ini hanya menerima POST."
-    }), { status: 405, headers: { ...NO_CACHE, "Allow": "POST" } });
+    }), {
+      status: 405,
+      headers: { ...NO_CACHE, "Allow": "POST" }
+    });
   }
 
-  const dashboardUrl = env.CALLSHEET_DASHBOARD_GAS_URL;
-  const submitUrl = env.CALLSHEET_SUBMIT_GAS_URL || env.CALLSHEET_GAS_URL;
+  const gasUrl = env.CALLSHEET_GAS_URL;
   const apiToken = env.CALLSHEET_API_TOKEN;
 
-  if (!dashboardUrl || !submitUrl || !apiToken) {
+  if (!gasUrl || !apiToken) {
     return json({
       ok: false,
-      message: "Environment Variables wajib: CALLSHEET_DASHBOARD_GAS_URL, CALLSHEET_GAS_URL (atau CALLSHEET_SUBMIT_GAS_URL), dan CALLSHEET_API_TOKEN."
+      message: "Environment Variables belum lengkap: CALLSHEET_GAS_URL dan CALLSHEET_API_TOKEN wajib diisi."
     }, 500);
   }
 
   let body;
-  try { body = await request.json(); }
-  catch { return json({ ok: false, message: "Body request bukan JSON yang valid." }, 400); }
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, message: "Body request bukan JSON yang valid." }, 400);
+  }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, message: "Body request harus berupa object JSON." }, 400);
   }
 
   const action = String(body.action || "").trim();
-  if (!action) return json({ ok: false, message: "Action tidak ditemukan." }, 400);
-
-  // Hanya penerimaan submit dan pemeriksaan status antrean submit yang tetap di MasterRouter.
-  const legacyActions = new Set(["submit", "submitStatus"]);
-  const targetUrl = legacyActions.has(action) ? submitUrl : dashboardUrl;
+  if (!action) {
+    return json({ ok: false, message: "Action tidak ditemukan." }, 400);
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25000);
 
   try {
-    const upstream = await fetch(targetUrl, {
+    const upstream = await fetch(gasUrl, {
       method: "POST",
       redirect: "follow",
       headers: { "Content-Type": "application/json" },
@@ -73,8 +76,9 @@ export async function onRequest({ request, env }) {
 
     const raw = await upstream.text();
     let data;
-    try { data = raw ? JSON.parse(raw) : {}; }
-    catch {
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
       return json({
         ok: false,
         message: "Google Apps Script mengembalikan respons yang bukan JSON.",
@@ -90,6 +94,7 @@ export async function onRequest({ request, env }) {
         upstreamStatus: upstream.status
       }, 502);
     }
+
     return json(data, 200);
   } catch (err) {
     const timedOut = err && err.name === "AbortError";
