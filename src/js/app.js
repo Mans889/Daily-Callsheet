@@ -2,6 +2,7 @@ import {api} from './api.js';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],id=x=>document.getElementById(x);
 let DATA={areas:[],routes:[],crews:[],stores:[],overtimeReasons:[],masterVersion:''},step=1,SUMMARY=[],SUMMARY_AREA_TOTALS={},SUMMARY_MASTER_CREWS=[],DASHBOARD_ROLE='',DASHBOARD_ROWS=[],DASHBOARD_REFRESHING=false,DASHBOARD_ACTIVE_TAB='callsheet',DASHBOARD_UNREPORT_ROWS=[];
 const state={odo:{},admin:false,syncTimer:null,syncingMaster:false};
+let SUMMARY_AUTO_REFRESH_TIMER=null;
 const COSTS=[['tkbm','Biaya TKBM'],['parking','Biaya Parkir Liar'],['giro','Biaya Giro'],['security','Biaya Keamanan'],['toll','Biaya Tol'],['other','Biaya Lain-lain']];
 const STORE_TOLL_AREAS=['ADW SERANG','ADW RANGKAS'];
 const isStoreTollArea=()=>STORE_TOLL_AREAS.includes(norm(id('area')?.value||''));
@@ -781,7 +782,8 @@ function extractMasterCrewsFromSummary(raw){
     crewId:String(c.crewId||'').trim(),
     driver:String(c.driver||'').trim(),
     plate:plate(c.plate),
-    unit:String(c.unit||'').trim()
+    unit:String(c.unit||'').trim(),
+    schedule:Array.isArray(c.schedule)?c.schedule.slice():[]
   })).filter(c=>c.area&&(c.driver||c.crewId));
 }
 function extractAreaTotals(raw,masterCrews){
@@ -958,7 +960,11 @@ async function openSummaryUnlocked(){
   scrollTo({top:0,behavior:'instant'});
   // Kedua sumber data dimuat bersamaan; layar tidak menunggu request pertama selesai.
   Promise.allSettled([loadSummary(true),loadDashboardCallsheetRows(true)]);
-}function closeSummary(){id('summaryScreen').classList.add('hidden');id('form').classList.remove('hidden');id('progress').classList.remove('hidden');id('stepBadge').classList.remove('hidden');DASHBOARD_ROLE='';scrollTo({top:0})}
+  if(SUMMARY_AUTO_REFRESH_TIMER)clearInterval(SUMMARY_AUTO_REFRESH_TIMER);
+  SUMMARY_AUTO_REFRESH_TIMER=setInterval(()=>{
+    if(DASHBOARD_ROLE && !id('summaryScreen')?.classList.contains('hidden') && document.visibilityState==='visible') refreshDashboardAll();
+  },60000);
+}function closeSummary(){if(SUMMARY_AUTO_REFRESH_TIMER)clearInterval(SUMMARY_AUTO_REFRESH_TIMER);SUMMARY_AUTO_REFRESH_TIMER=null;id('summaryScreen').classList.add('hidden');id('form').classList.remove('hidden');id('progress').classList.remove('hidden');id('stepBadge').classList.remove('hidden');DASHBOARD_ROLE='';scrollTo({top:0})}
 
 // ================= CALLSHEET WORKER MONITOR (SUMMARY) =================
 let SUMMARY_WORKER_AUTH=false, SUMMARY_WORKER_DATA=null, SUMMARY_WORKER_REFRESH_TIMER=null;
