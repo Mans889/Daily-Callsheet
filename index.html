@@ -1,4 +1,10 @@
-<!doctype html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102f53"><title>Report Pengiriman</title><link rel="stylesheet" href="/src/css/app.css"><link rel="manifest" href="/manifest.webmanifest"><style>.modeChoiceDisabled{opacity:.55;filter:grayscale(.25)}.modeChoiceDisabled input{pointer-events:none}.modeChoice[for="choiceAdhoc"]{border-color:#f0b84b;background:linear-gradient(145deg,#fffcf2,#fff3d6)}.modeChoice[for="choiceAdhoc"] .modeIcon{background:#fde7b2}</style></head><body>
+<!doctype html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102f53"><title>Report Pengiriman</title><link rel="stylesheet" href="/src/css/app.css"><link rel="manifest" href="/manifest.webmanifest"><style>
+.modeChoiceDisabled{opacity:.55;filter:grayscale(.25)}.modeChoiceDisabled input{pointer-events:none}
+.modeChoice[for="choiceAdhoc"]{border-color:#f0b84b;background:linear-gradient(145deg,#fffcf2,#fff3d6)}
+.modeChoice[for="choiceAdhoc"] .modeIcon{background:#fde7b2}
+#unitAdhocSelect,#vendorAdhocSelect{display:block;width:100%;min-height:42px;padding:11px 12px;background:#fff!important;border:1.5px solid #1686f5!important;border-radius:13px;color:#102f4c!important;-webkit-text-fill-color:#102f4c!important;font-weight:800;position:relative;z-index:5}
+#unitAdhocSelect.hidden,#vendorAdhocSelect.hidden{display:none!important}
+</style></head><body>
 <div id="boot" class="boot"><div class="spinner"></div><b>REPORT PENGIRIMAN</b></div><main id="app" class="app hidden"><header class="top"><div><small>DAILY CALLSHEET</small><strong>REPORT PENGIRIMAN</strong></div><div class="topRight"><button id="summaryBtn" class="summaryTopBtn" type="button">📊 SUMMARY</button><button id="adminLock" class="iconBtn" type="button">🔒</button><button id="adminFill" class="adminFill hidden" type="button">⚡ Autofill</button><span id="stepBadge" class="deviceClock" aria-label="Jam perangkat">--:--:--</span></div></header><div class="progress"><i id="progress"></i></div>
 <form id="form"><section class="screen active" data-step="1"><div class="title"><h1>Report Pengiriman</h1><p>Pengisian Data Pengiriman Hari ini</p></div><div class="card grid"><div class="compactTop"><div class="field"><label class="req">Tanggal</label><input id="date" type="date"></div></div><div class="field wide"><label class="req">Area</label><select id="area"><option value="">Pilih Area</option></select></div><div class="field"><label class="req">Crew ID</label><input id="crewId" list="crewList" placeholder="Ketik Crew ID atau ADHOC"><datalist id="crewList"></datalist></div><div class="field"><label class="req">Nama Driver</label><input id="driver" list="driverList"><datalist id="driverList"></datalist></div><div class="field"><label>Nama Helper</label><input id="helper"></div><div class="field"><label class="req">Nomor Polisi</label><input id="plate"></div><div class="field"><label>Tipe Unit</label><input id="unit" readonly><select id="unitAdhocSelect" class="hidden"><option value="">Pilih Tipe Unit</option><option value="GMAX">GMAX</option><option value="L300">L300</option><option value="CDE">CDE</option><option value="CDD">CDD</option><option value="CBU">CBU</option><option value="WB">WB</option></select></div><div class="field"><label>Vendor</label><input id="vendor" readonly><select id="vendorAdhocSelect" class="hidden"><option value="">Pilih Vendor ADHOC</option><option value="PT Cahya Bintang Logistik">PT Cahya Bintang Logistik</option><option value="PT Kembang Arum Utama">PT Kembang Arum Utama</option><option value="PT Solusindo Kencana Logistik">PT Solusindo Kencana Logistik</option><option value="ALP">ALP</option><option value="12 Logistics">12 Logistics</option></select></div><div class="field"><label class="req">Jam Masuk (Format HH:MM)</label><input id="timeIn" inputmode="numeric" maxlength="5" pattern="^([01]\d|2[0-3]):[0-5]\d$" placeholder="HH:MM"><small class="fieldHint">Format 24 jam HH:MM, contoh: 08:00 atau 09:30.</small></div><div class="field"><label class="req">Jam Pulang (Format 24 Jam)</label><input id="timeOut" inputmode="numeric" maxlength="5" placeholder="HH:MM (00:00–24:00)"><small class="fieldHint">Contoh: 17:00, 22:30, 02:00 (pulang dini hari), atau 24:00 (tepat tengah malam).</small></div><div class="field"><label class="req">KM Awal</label><input id="kmStart" inputmode="numeric" placeholder="Contoh 120500"></div><div class="field"><label class="req">KM Akhir</label><input id="kmEnd" inputmode="numeric" placeholder="Harus lebih besar"></div><div class="field evidenceField"><label class="req">Odometer KM Awal</label><button class="photoBtn singleUpload odoUpload" data-odo="start" type="button">⬆ Upload Foto Odometer</button><input id="odoStartUpload" class="fileHidden" type="file" accept="image/*"><img id="odoStartPreview" class="preview hidden"></div><div class="field evidenceField"><label class="req">Odometer KM Akhir</label><button class="photoBtn singleUpload odoUpload" data-odo="end" type="button">⬆ Upload Foto Odometer</button><input id="odoEndUpload" class="fileHidden" type="file" accept="image/*"><img id="odoEndPreview" class="preview hidden"></div></div>
 </section>
@@ -24,155 +30,174 @@
 <script type="module" src="/src/js/app.js"></script>
 <script>
 (function(){
-  const timeInEl=document.getElementById('timeIn');
-  const crewEl=document.getElementById('crewId');
-  const adhocChoice=document.getElementById('choiceAdhoc');
-  const storeChoice=document.getElementById('choiceStore');
-  const storeSection=document.getElementById('storeSection');
-  const storeSectionHeading=document.getElementById('storeSectionHeading');
-  const storeSectionDesc=document.getElementById('storeSectionDesc');
-  const storesWrap=document.getElementById('stores');
-  const addStoreBtn=document.getElementById('addStore');
-  const unitInput=document.getElementById('unit');
-  const unitAdhocSelect=document.getElementById('unitAdhocSelect');
-  const vendorInput=document.getElementById('vendor');
-  const vendorAdhocSelect=document.getElementById('vendorAdhocSelect');
+  const UNIT_OPTIONS = ['GMAX','L300','CDE','CDD','CBU','WB'];
+  const VENDOR_OPTIONS = [
+    'PT Cahya Bintang Logistik',
+    'PT Kembang Arum Utama',
+    'PT Solusindo Kencana Logistik',
+    'ALP',
+    '12 Logistics'
+  ];
 
-  let syncingFromSelect=false;
-  let lastAdhocChecked=false;
-
-  function formatHhMm(raw){
-    const digits=String(raw||'').replace(/\D/g,'').slice(0,4);
-    if(digits.length<=2)return digits;
-    return digits.slice(0,2)+':'+digits.slice(2);
-  }
-  function normalizeHhMmOnBlur(val){
-    const clean=String(val||'').trim();
-    if(!clean)return '';
-    const m=clean.match(/^(\d{1,2}):?(\d{0,2})$/);
-    if(!m)return clean;
-    let hh=parseInt(m[1],10);
-    let mm=m[2]?parseInt(m[2].padEnd(2,'0'),10):0;
-    if(isNaN(hh))return clean;
-    if(hh>23)hh=23;
-    if(isNaN(mm)||mm>59)mm=0;
-    return String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0');
-  }
-  if(timeInEl){
-    timeInEl.addEventListener('input',function(){
-      const caretEnd=this.selectionEnd===this.value.length;
-      const formatted=formatHhMm(this.value);
-      if(this.value!==formatted){
-        this.value=formatted;
-        if(caretEnd)this.setSelectionRange(formatted.length,formatted.length);
-      }
-      this.dispatchEvent(new Event('change',{bubbles:true}));
-    });
-    timeInEl.addEventListener('blur',function(){
-      const norm=normalizeHhMmOnBlur(this.value);
-      if(norm&&this.value!==norm){
-        this.value=norm;
-        this.dispatchEvent(new Event('change',{bubbles:true}));
-      }
-    });
-  }
-
-  function isAdhocActive(){
-    const checked=Boolean(adhocChoice&&adhocChoice.checked);
-    const crewVal=String(crewEl&&crewEl.value||'').trim().toUpperCase();
-    return checked||crewVal.includes('ADHOC');
-  }
-
-  function applyAdhocVisibility(){
-    if(syncingFromSelect)return;
-    const active=isAdhocActive();
-
-    if(unitAdhocSelect&&unitInput){
-      unitAdhocSelect.classList.toggle('hidden',!active);
-      unitInput.classList.toggle('hidden',active);
-      if(active&&!unitAdhocSelect.value&&unitInput.value){
-        const match=[...unitAdhocSelect.options].find(o=>o.value.toLowerCase()===unitInput.value.trim().toLowerCase());
-        if(match)unitAdhocSelect.value=match.value;
-      }
+  function ensureAdhocSelects(){
+    const unitInput = document.getElementById('unit');
+    let unitSel = document.getElementById('unitAdhocSelect');
+    if (unitInput && !unitSel && unitInput.parentElement) {
+      unitSel = document.createElement('select');
+      unitSel.id = 'unitAdhocSelect';
+      unitSel.className = 'hidden';
+      unitSel.innerHTML = '<option value="">Pilih Tipe Unit</option>' +
+        UNIT_OPTIONS.map(u => `<option value="${u}">${u}</option>`).join('');
+      unitInput.parentElement.appendChild(unitSel);
     }
 
-    if(vendorAdhocSelect&&vendorInput){
-      vendorAdhocSelect.classList.toggle('hidden',!active);
-      vendorInput.classList.toggle('hidden',active);
-      if(active&&!vendorAdhocSelect.value&&vendorInput.value){
-        const matchV=[...vendorAdhocSelect.options].find(o=>o.value.toLowerCase()===vendorInput.value.trim().toLowerCase());
-        if(matchV)vendorAdhocSelect.value=matchV.value;
-      }
+    const vendorInput = document.getElementById('vendor');
+    let vendorSel = document.getElementById('vendorAdhocSelect');
+    if (vendorInput && !vendorSel && vendorInput.parentElement) {
+      vendorSel = document.createElement('select');
+      vendorSel.id = 'vendorAdhocSelect';
+      vendorSel.className = 'hidden';
+      vendorSel.innerHTML = '<option value="">Pilih Vendor ADHOC</option>' +
+        VENDOR_OPTIONS.map(v => `<option value="${v}">${v}</option>`).join('');
+      vendorInput.parentElement.appendChild(vendorSel);
     }
 
-    if(storeSectionHeading&&storeSectionDesc){
-      const isAdhocChecked=Boolean(adhocChoice&&adhocChoice.checked);
-      storeSectionHeading.textContent=isAdhocChecked?'Input Data Kiriman Toko (ADHOC)':'Input Data Kiriman Toko';
-      storeSectionDesc.textContent=isAdhocChecked
-        ?'Tambahkan data toko ADHOC dan biaya yang dikeluarkan.'
-        :'Tambahkan data toko dan biaya yang dikeluarkan.';
+    if (unitSel && !unitSel.dataset.bound) {
+      unitSel.dataset.bound = '1';
+      unitSel.addEventListener('change', function(){
+        const uIn = document.getElementById('unit');
+        if (uIn) {
+          uIn.value = this.value;
+          uIn.dispatchEvent(new Event('input', { bubbles: true }));
+          uIn.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
     }
+
+    if (vendorSel && !vendorSel.dataset.bound) {
+      vendorSel.dataset.bound = '1';
+      vendorSel.addEventListener('change', function(){
+        const vIn = document.getElementById('vendor');
+        if (vIn) {
+          vIn.value = this.value;
+          vIn.dispatchEvent(new Event('input', { bubbles: true }));
+          vIn.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+    }
+
+    return { unitInput, unitSel, vendorInput, vendorSel };
   }
 
-  function handleAdhocCheckboxChange(){
-    const isAdhocChecked=Boolean(adhocChoice&&adhocChoice.checked);
-    if(isAdhocChecked&&!lastAdhocChecked&&storeChoice&&!storeChoice.checked){
-      storeChoice.checked=true;
-      storeChoice.dispatchEvent(new Event('change',{bubbles:true}));
-    }
-    lastAdhocChecked=isAdhocChecked;
+  function isAdhocMode(){
+    const crewEl = document.getElementById('crewId');
+    const adhocChoice = document.getElementById('choiceAdhoc');
+    const crewVal = String(crewEl && crewEl.value || '').trim().toUpperCase();
+    return Boolean(adhocChoice && adhocChoice.checked) || crewVal.includes('ADHOC');
+  }
 
-    if(storeSection&&(isAdhocChecked||(storeChoice&&storeChoice.checked))){
-      storeSection.classList.remove('hidden');
-      if(storesWrap&&storesWrap.children.length===0&&addStoreBtn){
-        setTimeout(()=>addStoreBtn.click(),0);
+  function enforceAdhocUi(){
+    const { unitInput, unitSel, vendorInput, vendorSel } = ensureAdhocSelects();
+    const active = isAdhocMode();
+
+    if (unitInput && unitSel) {
+      if (active) {
+        unitSel.classList.remove('hidden');
+        unitSel.style.display = 'block';
+        unitInput.classList.add('hidden');
+        unitInput.style.display = 'none';
+        if (!unitSel.value && unitInput.value) {
+          const m = [...unitSel.options].find(o => o.value.toLowerCase() === unitInput.value.trim().toLowerCase());
+          if (m) unitSel.value = m.value;
+        }
+        if (unitSel.value && unitInput.value !== unitSel.value) {
+          unitInput.value = unitSel.value;
+        }
+      } else {
+        unitSel.classList.add('hidden');
+        unitSel.style.display = 'none';
+        unitInput.classList.remove('hidden');
+        unitInput.style.display = '';
       }
     }
-    applyAdhocVisibility();
-  }
 
-  document.addEventListener('input',applyAdhocVisibility,true);
-  document.addEventListener('change',function(e){
-    if(e.target===adhocChoice){
-      handleAdhocCheckboxChange();
-    }else{
-      applyAdhocVisibility();
+    if (vendorInput && vendorSel) {
+      if (active) {
+        vendorSel.classList.remove('hidden');
+        vendorSel.style.display = 'block';
+        vendorInput.classList.add('hidden');
+        vendorInput.style.display = 'none';
+        if (!vendorSel.value && vendorInput.value) {
+          const mv = [...vendorSel.options].find(o => o.value.toLowerCase() === vendorInput.value.trim().toLowerCase());
+          if (mv) vendorSel.value = mv.value;
+        }
+        if (vendorSel.value && vendorInput.value !== vendorSel.value) {
+          vendorInput.value = vendorSel.value;
+        }
+      } else {
+        vendorSel.classList.add('hidden');
+        vendorSel.style.display = 'none';
+        vendorInput.classList.remove('hidden');
+        vendorInput.style.display = '';
+      }
     }
-  },true);
 
-  if(unitAdhocSelect&&unitInput){
-    unitAdhocSelect.addEventListener('change',function(){
-      syncingFromSelect=true;
-      unitInput.value=this.value;
-      unitInput.dispatchEvent(new Event('input',{bubbles:true}));
-      unitInput.dispatchEvent(new Event('change',{bubbles:true}));
-      syncingFromSelect=false;
-      applyAdhocVisibility();
-    });
+    const adhocChoice = document.getElementById('choiceAdhoc');
+    const storeHeading = document.getElementById('storeSectionHeading');
+    const storeDesc = document.getElementById('storeSectionDesc');
+    if (storeHeading && storeDesc) {
+      const isAdhocChecked = Boolean(adhocChoice && adhocChoice.checked);
+      storeHeading.textContent = isAdhocChecked ? 'Input Data Kiriman Toko (ADHOC)' : 'Input Data Kiriman Toko';
+      storeDesc.textContent = isAdhocChecked
+        ? 'Tambahkan data toko ADHOC dan biaya yang dikeluarkan.'
+        : 'Tambahkan data toko dan biaya yang dikeluarkan.';
+    }
   }
 
-  if(vendorAdhocSelect&&vendorInput){
-    vendorAdhocSelect.addEventListener('change',function(){
-      syncingFromSelect=true;
-      vendorInput.value=this.value;
-      vendorInput.dispatchEvent(new Event('input',{bubbles:true}));
-      vendorInput.dispatchEvent(new Event('change',{bubbles:true}));
-      syncingFromSelect=false;
-      applyAdhocVisibility();
-    });
+  function handleChoiceAdhocToggle(){
+    const adhocChoice = document.getElementById('choiceAdhoc');
+    const storeChoice = document.getElementById('choiceStore');
+    const storeSection = document.getElementById('storeSection');
+    const storesWrap = document.getElementById('stores');
+    const addStoreBtn = document.getElementById('addStore');
+
+    if (adhocChoice && adhocChoice.checked) {
+      if (storeChoice && !storeChoice.checked) {
+        storeChoice.click();
+      }
+      if (storeSection) storeSection.classList.remove('hidden');
+      if (storesWrap && storesWrap.children.length === 0 && addStoreBtn) {
+        addStoreBtn.click();
+      }
+    }
+    enforceAdhocUi();
   }
 
-  const observer=new MutationObserver(()=>applyAdhocVisibility());
-  [unitInput,unitAdhocSelect,vendorInput,vendorAdhocSelect,adhocChoice,storeSection].forEach((el)=>{
-    if(el)observer.observe(el,{attributes:true,attributeFilter:['class','readonly','disabled','value']});
-  });
+  // Format Jam Masuk HH:MM
+  document.addEventListener('input', function(e){
+    if (e.target && e.target.id === 'timeIn') {
+      const el = e.target;
+      const digits = String(el.value || '').replace(/\D/g, '').slice(0, 4);
+      const formatted = digits.length <= 2 ? digits : digits.slice(0, 2) + ':' + digits.slice(2);
+      if (el.value !== formatted) el.value = formatted;
+    }
+    enforceAdhocUi();
+  }, true);
 
-  window.addEventListener('DOMContentLoaded',()=>{
-    lastAdhocChecked=Boolean(adhocChoice&&adhocChoice.checked);
-    applyAdhocVisibility();
-    setTimeout(applyAdhocVisibility,300);
-    setTimeout(applyAdhocVisibility,1000);
-  });
+  document.addEventListener('change', function(e){
+    if (e.target && e.target.id === 'choiceAdhoc') {
+      handleChoiceAdhocToggle();
+    } else {
+      enforceAdhocUi();
+    }
+  }, true);
+
+  // Jaga terus dari re-render app.js
+  const rootObserver = new MutationObserver(() => enforceAdhocUi());
+  rootObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+
+  setInterval(enforceAdhocUi, 400);
+  window.addEventListener('DOMContentLoaded', enforceAdhocUi);
 })();
 </script>
 </body></html>
