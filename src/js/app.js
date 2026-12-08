@@ -4,21 +4,25 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],id=
 
 let DATA={areas:[],routes:[],crews:[],stores:[],overtimeReasons:[],masterVersion:''},step=1,SUMMARY=[],SUMMARY_AREA_TOTALS={},SUMMARY_MASTER_CREWS=[],DASHBOARD_ROLE='',DASHBOARD_ROWS=[],DASHBOARD_REFRESHING=false,DASHBOARD_ACTIVE_TAB='callsheet',DASHBOARD_UNREPORT_ROWS=[];
 
-const state={odo:{},admin:false,syncTimer:null,syncingMaster:false};
+const state={odo:{},admin:false,syncTimer:null,syncingMaster:false,adhocCrewMode:false};
 
 let SUMMARY_AUTO_REFRESH_TIMER=null;
 
 const COSTS=[['tkbm','Biaya TKBM'],['parking','Biaya Parkir Liar'],['giro','Biaya Giro'],['security','Biaya Keamanan'],['toll','Biaya Tol'],['other','Biaya Lain-lain']];
 
 const STORE_TOLL_AREAS=['ADW SERANG','ADW RANGKAS'];
+// ADW Serang kini mendukung upload bukti Struk Tol; ADW Rangkas tetap opsional tanpa upload.
+const STORE_TOLL_EVIDENCE_AREAS=['ADW SERANG'];
 const SFP_ALLOWED_AREAS=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat'];
+const ADHOC_VENDORS=['PT Adi Sarana Armada Tbk','PT Cahya Bintang Logistik','PT Kembang Arum Utama','PT Solusindo Kencana Logistik','Deliveree'];
 
 const isStoreTollArea=()=>STORE_TOLL_AREAS.includes(norm(id('area')?.value||''));
+const isStoreTollEvidenceArea=()=>STORE_TOLL_EVIDENCE_AREAS.includes(norm(id('area')?.value||''));
 const isSfpAreaAllowed=()=>SFP_ALLOWED_AREAS.map(norm).includes(norm(id('area')?.value||''));
 
 function updateStoreTollVisibility(){
 
-  const special=isStoreTollArea(),mutation=!!id('mutation')?.checked;
+  const special=isStoreTollArea(),evidence=isStoreTollEvidenceArea(),mutation=!!id('mutation')?.checked;
 
   $$('.storeCard [data-cost=toll]').forEach(row=>{
 
@@ -29,20 +33,27 @@ function updateStoreTollVisibility(){
     if(label)label.textContent=special?'Toll (Opsional)':'Biaya Tol';
 
     const dual=row.querySelector('.dual'),fu=row.querySelector('.fu'),fc=row.querySelector('.fc'),preview=row.querySelector('.preview');
+    const hasPhoto=!!row.closest('.storeCard')?._photos?.toll;
 
     if(special){
 
-      dual?.classList.add('hidden');fu?.classList.add('hidden');fc?.classList.add('hidden');preview?.classList.add('hidden');
+      // Serang menampilkan kontrol upload/camera; Rangkas tetap memakai perlakuan lama.
+      dual?.classList.toggle('hidden',!evidence);
+      fu?.classList.toggle('hidden',!evidence);
+      fc?.classList.toggle('hidden',!evidence);
+      preview?.classList.toggle('hidden',!evidence||!hasPhoto);
 
       let hint=row.querySelector('.tollOptionalHint');
 
-      if(!hint){hint=document.createElement('div');hint.className='tollOptionalHint';hint.style.cssText='font-size:11px;color:#94a3b8;margin-top:5px';hint.textContent='Opsional · isi nominal jika ada';row.querySelector('.money')?.after(hint)}
+      if(!hint){hint=document.createElement('div');hint.className='tollOptionalHint';hint.style.cssText='font-size:11px;color:#64748b;margin-top:5px';row.querySelector('.money')?.after(hint)}
+      hint.textContent=evidence?'Nominal Toll opsional · bukti Struk Tol wajib jika nominal lebih dari 0':'Opsional · isi nominal jika ada';
 
       const input=row.querySelector('.cost');if(input)input.placeholder='xx.xxx.xxx';
 
     }else{
 
       dual?.classList.remove('hidden');fu?.classList.remove('hidden');fc?.classList.remove('hidden');
+      preview?.classList.toggle('hidden',!hasPhoto);
 
       row.querySelector('.tollOptionalHint')?.remove();
 
@@ -244,214 +255,111 @@ function hideAllLookupSuggests_(exceptEl=null){
 
 }
 
+function setVendorOptions_(selected='', adhoc=false){
+  const el=id('vendor');if(!el)return;
+  const list=adhoc?ADHOC_VENDORS.slice():[];
+  if(selected&&!list.some(x=>x.toLowerCase()===String(selected).toLowerCase()))list.push(String(selected));
+  el.innerHTML='<option value="">Pilih Vendor</option>'+list.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
+  el.value=selected||'';el.disabled=!adhoc;
+}
+
+function setAdhocEntryMode_(preserveValues=false){
+  state.adhocCrewMode=true;
+  const crew=id('crewId'),driver=id('driver');
+  crew.value='ADHOC';crew.dataset.masterValue='ADHOC';crew.readOnly=true;
+  if(!preserveValues){driver.value='';id('helper').value='';id('plate').value='';id('unit').value='';id('timeIn').value='';}
+  driver.readOnly=false;driver.dataset.masterValue='';
+  ['plate','unit','timeIn'].forEach(k=>{id(k).readOnly=false;});
+  setVendorOptions_(preserveValues?id('vendor').value:'',true);
+  id('plate').placeholder='Input Nomor Polisi';
+  id('unit').placeholder='Input Tipe Unit';
+  id('timeIn').placeholder='HH:MM';
+  hideAllLookupSuggests_();
+  if(id('crewId').closest('.field'))id('crewId').closest('.field').classList.remove('locked');
+  id('driver').closest('.field')?.classList.remove('locked');
+}
+
 function applyCrewSelection_(c){
-
   if(!c)return;
-
-  id('crewId').value=c.crewId||'';
-
-  id('driver').value=c.driver||'';
-
-  id('plate').value=c.plate||'';
-
-  id('unit').value=c.unit||'';
-
-  id('vendor').value=c.vendor||'';
-
+  if(c.adhoc){setAdhocEntryMode_();return;}
+  state.adhocCrewMode=false;
+  id('crewId').value=c.crewId||'';id('crewId').dataset.masterValue=id('crewId').value;id('crewId').readOnly=true;
+  id('driver').value=c.driver||'';id('driver').dataset.masterValue=id('driver').value;id('driver').readOnly=true;
+  id('plate').value=c.plate||'';id('unit').value=c.unit||'';
+  ['plate','unit','timeIn'].forEach(k=>{id(k).readOnly=true;});
+  setVendorOptions_(c.vendor||'',false);
   autoTime(c);
+}
 
+function resetAdhocForCrewSearch_(){
+  if(!state.adhocCrewMode)return;
+  state.adhocCrewMode=false;
+  id('crewId').value='';id('crewId').dataset.masterValue='';
+  id('driver').value='';id('driver').dataset.masterValue='';
+  ['plate','unit','timeIn'].forEach(k=>{id(k).value='';id(k).readOnly=true;});
+  id('driver').readOnly=true;setVendorOptions_('',false);
 }
 
 function renderCrewSuggest_(sourceKey,queryText){
-
   const inputEl=id(sourceKey==='crewId'?'crewId':'driver');
-
-  const fieldEl=inputEl?.closest('.field');
-
-  if(!fieldEl)return;
-
-  const listEl=fieldEl.querySelector(`.crewSuggestList[data-for="${sourceKey}"]`);
-
-  if(!listEl)return;
-
-  const crews=areaCrews();
-
+  const fieldEl=inputEl?.closest('.field');if(!fieldEl)return;
+  const listEl=fieldEl.querySelector(`.crewSuggestList[data-for="${sourceKey}"]`);if(!listEl)return;
+  let crews=areaCrews().slice();
+  if(sourceKey==='crewId')crews=[{adhoc:true,crewId:'ADHOC',driver:'Input Manual / ADHOC',plate:'',unit:'',vendor:''},...crews];
   const q=String(queryText||'').trim().toLowerCase();
-
-  const matches=q
-
-    ?crews.filter(c=>String(c.crewId||'').toLowerCase().includes(q)||String(c.driver||'').toLowerCase().includes(q)||String(c.plate||'').toLowerCase().includes(q))
-
-    :crews;
-
+  const matches=q?crews.filter(c=>String(c.crewId||'').toLowerCase().includes(q)||String(c.driver||'').toLowerCase().includes(q)||String(c.plate||'').toLowerCase().includes(q)):crews;
   const limited=matches.slice(0,40);
-
-  if(!limited.length){
-
-    listEl.innerHTML=`<div class="storeSuggestEmpty">Crew / Driver tidak ditemukan (${crews.length} data master)</div>`;
-
-    listEl.classList.remove('hidden');
-
-    return;
-
-  }
-
-  listEl.innerHTML=limited.map((c,idx)=>`<button type="button" class="storeSuggestItem" data-idx="${idx}"><span class="ssId">${esc(c.crewId||'-')}</span><span class="ssName">${esc(c.driver||'-')}${c.plate?' · '+esc(c.plate):''}</span></button>`).join('');
-
+  if(!limited.length){listEl.innerHTML=`<div class="storeSuggestEmpty">Crew / Driver tidak ditemukan (${crews.length} data master)</div>`;listEl.classList.remove('hidden');return;}
+  listEl.innerHTML=limited.map((c,idx)=>`<button type="button" class="storeSuggestItem ${c.adhoc?'adhocSuggestItem':''}" data-idx="${idx}"><span class="ssId">${esc(c.crewId||'-')}</span><span class="ssName">${esc(c.driver||'-')}${c.plate?' · '+esc(c.plate):''}</span></button>`).join('');
   listEl._items=limited;
-
   listEl.querySelectorAll('.storeSuggestItem').forEach(btn=>{
-
-    const pick=ev=>{
-
-      ev.preventDefault();
-
-      ev.stopPropagation();
-
-      const chosen=listEl._items?.[Number(btn.dataset.idx)];
-
-      if(!chosen)return;
-
-      applyCrewSelection_(chosen);
-
-      hideAllLookupSuggests_();
-
-    };
-
-    btn.addEventListener('pointerdown',pick);
-
-    btn.addEventListener('click',pick);
-
+    const pick=ev=>{ev.preventDefault();ev.stopPropagation();const chosen=listEl._items?.[Number(btn.dataset.idx)];if(!chosen)return;applyCrewSelection_(chosen);hideAllLookupSuggests_();};
+    btn.addEventListener('pointerdown',pick);btn.addEventListener('click',pick);
   });
-
   listEl.classList.remove('hidden');
-
 }
 
 function setupCrewRealtimeLookup(){
-
-  const crewInput=id('crewId');
-
-  const driverInput=id('driver');
-
+  const crewInput=id('crewId'),driverInput=id('driver');
   if(!crewInput||!driverInput||crewInput.dataset.realtimeWired)return;
-
-  crewInput.dataset.realtimeWired='1';
-
-  driverInput.dataset.realtimeWired='1';
-
-
-
-  [
-
-    ['crewId',crewInput,'Cari / ketik Crew ID...'],
-
-    ['driver',driverInput,'Cari / ketik Nama Driver...']
-
-  ].forEach(([key,el,ph])=>{
-
-    el.removeAttribute('list');
-
-    el.setAttribute('autocomplete','off');
-
-    el.setAttribute('autocorrect','off');
-
-    el.setAttribute('spellcheck','false');
-
-    if(!el.placeholder)el.placeholder=ph;
-
+  crewInput.dataset.realtimeWired='1';driverInput.dataset.realtimeWired='1';
+  [['crewId',crewInput],['driver',driverInput]].forEach(([key,el])=>{
+    el.removeAttribute('list');el.setAttribute('autocomplete','off');el.setAttribute('autocorrect','off');el.setAttribute('spellcheck','false');
     const field=el.closest('.field');
-
-    if(field){
-
-      field.classList.add('crewLookupField');
-
-      if(!field.querySelector(`.crewSuggestList[data-for="${key}"]`)){
-
-        const box=document.createElement('div');
-
-        box.className='crewSuggestList hidden';
-
-        box.dataset.for=key;
-
-        field.append(box);
-
-      }
-
-    }
-
-    const syncCrewRealtime=(rawVal,forceFill=false,showSuggest=true)=>{
-
-      const val=String(rawVal||'').trim();
-
-      if(!val){
-
-        const otherEl=key==='crewId'?driverInput:crewInput;
-
-        if(otherEl&&!otherEl.value.trim()){
-
-          ['plate','unit','vendor','timeIn'].forEach(f=>{if(id(f))id(f).value=''});
-
-        }
-
-        if(showSuggest)renderCrewSuggest_(key,'');
-
-        return;
-
-      }
-
-      const lower=val.toLowerCase();
-
-      const list=areaCrews();
-
-      const exact=list.find(x=>String(x[key]||'').trim().toLowerCase()===lower);
-
-      if(exact){
-
-        applyCrewSelection_(exact);
-
-        if(forceFill)hideAllLookupSuggests_();
-
-        else if(showSuggest)renderCrewSuggest_(key,val);
-
-        return;
-
-      }
-
-      if(forceFill){
-
-        const partial=list.find(x=>String(x[key]||'').trim().toLowerCase().includes(lower));
-
-        if(partial)applyCrewSelection_(partial);
-
-        hideAllLookupSuggests_();
-
-        return;
-
-      }
-
-      if(showSuggest)renderCrewSuggest_(key,val);
-
-    };
-
+    if(field){field.classList.add('crewLookupField');if(!field.querySelector(`.crewSuggestList[data-for="${key}"]`)){const box=document.createElement('div');box.className='crewSuggestList hidden';box.dataset.for=key;field.append(box);}}
+    el.readOnly=true;
+    el.addEventListener('pointerdown',()=>{if(!(key==='driver'&&state.adhocCrewMode))el.readOnly=false;});
     el.addEventListener('focus',()=>{
-
-      const box=el.closest('.field')?.querySelector(`.crewSuggestList[data-for="${key}"]`);
-
-      hideAllLookupSuggests_(box);
-
-      renderCrewSuggest_(key,el.value);
-
+      if(key==='driver'&&state.adhocCrewMode)return;
+      if(key==='crewId'&&state.adhocCrewMode)resetAdhocForCrewSearch_();
+      el.readOnly=false;
+      const box=field?.querySelector(`.crewSuggestList[data-for="${key}"]`);hideAllLookupSuggests_(box);renderCrewSuggest_(key,el.value);
     });
-
-    el.addEventListener('input',e=>syncCrewRealtime(e.target.value,false,true));
-
-    el.addEventListener('change',e=>syncCrewRealtime(e.target.value,true,false));
-
-    el.addEventListener('blur',()=>setTimeout(()=>el.closest('.field')?.querySelector(`.crewSuggestList[data-for="${key}"]`)?.classList.add('hidden'),180));
-
+    el.addEventListener('input',e=>{
+      if(key==='driver'&&state.adhocCrewMode)return;
+      const value=String(e.target.value||'').trim();
+      if(key==='crewId'&&value.toUpperCase()==='ADHOC'){applyCrewSelection_({adhoc:true});return;}
+      renderCrewSuggest_(key,value);
+    });
+    el.addEventListener('change',()=>{
+      if(key==='driver'&&state.adhocCrewMode)return;
+      const value=String(el.value||'').trim();
+      if(key==='crewId'&&value.toUpperCase()==='ADHOC'){applyCrewSelection_({adhoc:true});return;}
+      const exact=areaCrews().find(x=>String(x[key]||'').trim().toLowerCase()===value.toLowerCase());
+      if(exact)applyCrewSelection_(exact);
+    });
+    el.addEventListener('blur',()=>setTimeout(()=>{
+      if(key==='driver'&&state.adhocCrewMode)return;
+      if(!el.readOnly){
+        const value=String(el.value||'').trim();
+        const exact=areaCrews().find(x=>String(x[key]||'').trim().toLowerCase()===value.toLowerCase());
+        if(key==='crewId'&&value.toUpperCase()==='ADHOC')applyCrewSelection_({adhoc:true});
+        else if(exact)applyCrewSelection_(exact);
+        else{el.value=el.dataset.masterValue||'';el.readOnly=true;}
+      }
+      field?.querySelector(`.crewSuggestList[data-for="${key}"]`)?.classList.add('hidden');
+    },180));
   });
-
 }
 
 function refreshCrewLists(){
@@ -475,28 +383,16 @@ function refreshCrewLists(){
 }
 
 function refreshArea(){
-
-  ['crewId','driver','plate','unit','vendor','timeIn'].forEach(x=>id(x).value='');
-
-  if(id('choiceSfp')?.checked&&!isSfpAreaAllowed()){
-
-    id('choiceSfp').checked=false;
-
-    syncModeSelection('sfp');
-
-  }
-
-  refreshCrewLists();
-
-  refreshStoreLists();
-
-  updateStoreTollVisibility();
-
+  state.adhocCrewMode=false;
+  ['crewId','driver','plate','unit','vendor','timeIn'].forEach(x=>{const el=id(x);if(el){el.value='';if(['crewId','driver','plate','unit','timeIn'].includes(x))el.readOnly=true;}});
+  id('crewId').dataset.masterValue='';id('driver').dataset.masterValue='';setVendorOptions_('',false);
+  if(id('choiceSfp')?.checked&&!isSfpAreaAllowed()){id('choiceSfp').checked=false;syncModeSelection('sfp');}
+  refreshCrewLists();refreshStoreLists();updateStoreTollVisibility();
 }
 
-function pickCrew(k){const c=areaCrews().find(x=>String(x[k]).toLowerCase()===id(k==='crewId'?'crewId':'driver').value.toLowerCase());if(c)applyCrewSelection_(c)}
+function pickCrew(k){const value=String(id(k==='crewId'?'crewId':'driver').value||'').trim();if(k==='crewId'&&value.toUpperCase()==='ADHOC'){applyCrewSelection_({adhoc:true});return;}const c=areaCrews().find(x=>String(x[k]||'').toLowerCase()===value.toLowerCase());if(c)applyCrewSelection_(c)}
 
-function autoTime(c){id('timeIn').value='';if(!id('date').value||!c)return;const day=new Date(id('date').value+'T00:00:00').getDay(),i=[6,0,1,2,3,4,5][day],raw=normalizeClockText_(c.schedule?.[i]??''),m=raw.match(/(\d{1,2})[:.](\d{2})/);if(m){id('timeIn').value=m[1].padStart(2,'0')+':'+m[2];updateOvertimeReason();return}const digits=raw.replace(/\D/g,'');if(digits.length===3||digits.length===4){const x=digits.padStart(4,'0');id('timeIn').value=x.slice(0,2)+':'+x.slice(2)}updateOvertimeReason()}
+function autoTime(c){if(state.adhocCrewMode)return;id('timeIn').value='';if(!id('date').value||!c)return;const day=new Date(id('date').value+'T00:00:00').getDay(),i=[6,0,1,2,3,4,5][day],raw=normalizeClockText_(c.schedule?.[i]??''),m=raw.match(/(\d{1,2})[:.](\d{2})/);if(m){id('timeIn').value=m[1].padStart(2,'0')+':'+m[2];updateOvertimeReason();return}const digits=raw.replace(/\D/g,'');if(digits.length===3||digits.length===4){const x=digits.padStart(4,'0');id('timeIn').value=x.slice(0,2)+':'+x.slice(2)}updateOvertimeReason()}
 
 function updateKmWarning(){
 
@@ -562,6 +458,11 @@ const pendingPhotoTasks=new Set();
 
 const photoCompressionErrors=[];
 
+// REGULER dan ADHOC memakai komponen kartu toko + evidence yang sama.
+function isStorePhotoModeSelected_(){
+  return !!(id('choiceStore')?.checked || id('choiceAdhoc')?.checked);
+}
+
 function setPhoto(file,target,store,key){
 
   if(!file)return Promise.resolve();
@@ -618,7 +519,7 @@ async function waitForPhotoCompression(){
 
   Object.keys(state.odoErrors||{}).forEach(k=>errors.push('Odometer '+k+': '+state.odoErrors[k]));
 
-  if(id('choiceStore')?.checked){
+  if(isStorePhotoModeSelected_()){
 
     $$('.storeCard').forEach((card,index)=>{
 
@@ -640,7 +541,7 @@ async function waitForPhotoCompression(){
 
   });
 
-  if(id('choiceStore')?.checked){
+  if(isStorePhotoModeSelected_()){
 
     $$('.storeCard').forEach((card,index)=>{
 
@@ -733,165 +634,59 @@ function resetStorePricing_(b){
 }
 
 function renderStoreSuggest_(b,sourceKey,queryText){
-
-  const listEl=b.querySelector(`.storeSuggestList[data-for="${sourceKey}"]`);
-
-  if(!listEl)return;
-
-  const stores=areaStores();
-
-  const q=String(queryText||'').trim().toLowerCase();
-
-  const matches=q
-
-    ?stores.filter(s=>String(s.id||'').toLowerCase().includes(q)||String(s.name||'').toLowerCase().includes(q))
-
-    :stores;
-
+  const listEl=b.querySelector(`.storeSuggestList[data-for="${sourceKey}"]`);if(!listEl)return;
+  const stores=areaStores(),q=String(queryText||'').trim().toLowerCase();
+  const matches=q?stores.filter(x=>String(x.id||'').toLowerCase().includes(q)||String(x.name||'').toLowerCase().includes(q)):stores;
   const limited=matches.slice(0,40);
-
-  if(!limited.length){
-
-    listEl.innerHTML=`<div class="storeSuggestEmpty">Toko tidak ditemukan (${stores.length} data master)</div>`;
-
-    listEl.classList.remove('hidden');
-
-    return;
-
-  }
-
-  listEl.innerHTML=limited.map((s,idx)=>`<button type="button" class="storeSuggestItem" data-idx="${idx}"><span class="ssId">${esc(s.id)}</span><span class="ssName">${esc(s.name)}</span></button>`).join('');
-
+  if(!limited.length){listEl.innerHTML=`<div class="storeSuggestEmpty">Toko tidak ditemukan (${stores.length} data master)</div>`;listEl.classList.remove('hidden');return;}
+  listEl.innerHTML=limited.map((x,idx)=>`<button type="button" class="storeSuggestItem" data-idx="${idx}"><span class="ssId">${esc(x.id)}</span><span class="ssName">${esc(x.name)}</span></button>`).join('');
   listEl._items=limited;
-
   listEl.querySelectorAll('.storeSuggestItem').forEach(btn=>{
-
-    const pick=ev=>{
-
-      ev.preventDefault();
-
-      ev.stopPropagation();
-
-      const chosen=listEl._items?.[Number(btn.dataset.idx)];
-
-      if(!chosen)return;
-
-      b.querySelector('.sid').value=chosen.id;
-
-      b.querySelector('.sname').value=chosen.name;
-
-      applyStorePricing(b,chosen);
-
-      hideAllLookupSuggests_();
-
-    };
-
-    btn.addEventListener('pointerdown',pick);
-
-    btn.addEventListener('click',pick);
-
+    const pick=ev=>{ev.preventDefault();ev.stopPropagation();const chosen=listEl._items?.[Number(btn.dataset.idx)];if(!chosen)return;applyStoreSelection_(b,chosen);hideAllLookupSuggests_();};
+    btn.addEventListener('pointerdown',pick);btn.addEventListener('click',pick);
   });
-
   listEl.classList.remove('hidden');
+}
 
+function applyStoreSelection_(b,store){
+  if(!store)return;
+  const sameSelection=!!(b._store&&String(b._store.id)===String(store.id));
+  b._selectedStore=store;b._store=store;
+  b.querySelector('.sid').value=store.id;b.querySelector('.sname').value=store.name;
+  b.querySelector('.sid').readOnly=true;b.querySelector('.sname').readOnly=true;
+  // Reconfirming the same master store must not reset costs already entered.
+  if(!sameSelection)applyStorePricing(b,store);
 }
 
 function wireStore(b){
-
-  b.querySelector('.removeBtn')?.addEventListener('click',()=>{b.remove();$$('.storeCard').forEach((x,i)=>x.querySelector('.storeHead b').textContent='Toko '+(i+1));syncRitase()});
-
-  const sidEl=b.querySelector('.sid');
-
-  const snameEl=b.querySelector('.sname');
-
-  const syncRealtime=(sourceKey,rawVal,forceFill=false,showSuggest=true)=>{
-
-    const val=String(rawVal||'').trim();
-
-    if(!val){
-
-      const otherEl=sourceKey==='id'?snameEl:sidEl;
-
-      if(otherEl&&!otherEl.value.trim())resetStorePricing_(b);
-
-      if(showSuggest)renderStoreSuggest_(b,sourceKey,'');
-
-      return;
-
-    }
-
-    const lower=val.toLowerCase();
-
-    const list=areaStores();
-
+  b.querySelector('.removeBtn')?.addEventListener('click',()=>{b.remove();$$('.storeCard').forEach((x,i)=>x.querySelector('.storeHead b').textContent='Toko '+(i+1));syncRitase();});
+  const sidEl=b.querySelector('.sid'),snameEl=b.querySelector('.sname');
+  sidEl.readOnly=true;snameEl.readOnly=true;b._selectedStore=null;
+  const syncRealtime=(sourceKey,rawVal)=>{
+    const val=String(rawVal||'').trim(),other=sourceKey==='id'?snameEl:sidEl;
+    if(!val){b._store=null;resetStorePricing_(b);renderStoreSuggest_(b,sourceKey,'');return;}
+    const lower=val.toLowerCase(),list=areaStores();
     const exact=list.find(x=>String(x[sourceKey]||'').trim().toLowerCase()===lower);
-
-    if(exact){
-
-      if(sourceKey==='id'&&snameEl.value!==exact.name)snameEl.value=exact.name;
-
-      if(sourceKey==='name'&&sidEl.value!==exact.id)sidEl.value=exact.id;
-
-      if(!b._store||String(b._store.id||'').toLowerCase()!==String(exact.id||'').toLowerCase()||forceFill){
-
-        applyStorePricing(b,exact);
-
-      }
-
-      if(forceFill)hideAllLookupSuggests_();
-
-      else if(showSuggest)renderStoreSuggest_(b,sourceKey,val);
-
-      return;
-
-    }
-
-    if(forceFill){
-
-      const partial=list.find(x=>String(x[sourceKey]||'').trim().toLowerCase().includes(lower));
-
-      if(partial){
-
-        sidEl.value=partial.id;
-
-        snameEl.value=partial.name;
-
-        applyStorePricing(b,partial);
-
-      }
-
-      hideAllLookupSuggests_();
-
-      return;
-
-    }
-
-    if(showSuggest)renderStoreSuggest_(b,sourceKey,val);
-
+    if(exact){applyStoreSelection_(b,exact);return;}
+    b._store=null;resetStorePricing_(b);renderStoreSuggest_(b,sourceKey,val);
   };
-
-  sidEl.addEventListener('focus',()=>{hideAllLookupSuggests_(b.querySelector('.storeSuggestList[data-for="id"]'));renderStoreSuggest_(b,'id',sidEl.value)});
-
-  sidEl.addEventListener('input',e=>syncRealtime('id',e.target.value,false,true));
-
-  sidEl.addEventListener('change',e=>syncRealtime('id',e.target.value,true,false));
-
-  sidEl.addEventListener('blur',()=>setTimeout(()=>b.querySelector('.storeSuggestList[data-for="id"]')?.classList.add('hidden'),180));
-
-
-
-  snameEl.addEventListener('focus',()=>{hideAllLookupSuggests_(b.querySelector('.storeSuggestList[data-for="name"]'));renderStoreSuggest_(b,'name',snameEl.value)});
-
-  snameEl.addEventListener('input',e=>syncRealtime('name',e.target.value,false,true));
-
-  snameEl.addEventListener('change',e=>syncRealtime('name',e.target.value,true,false));
-
-  snameEl.addEventListener('blur',()=>setTimeout(()=>b.querySelector('.storeSuggestList[data-for="name"]')?.classList.add('hidden'),180));
-
-
-
-  b.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost,up=row.querySelector('.fu'),cam=row.querySelector('.fc'),img=row.querySelector('.preview');row.querySelector('.cost').oninput=e=>e.target.value=rp(e.target.value);row.querySelector('.upload').onclick=()=>up.click();row.querySelector('.camera').onclick=()=>cam.click();up.onchange=()=>setPhoto(up.files[0],img,b,key);cam.onchange=()=>setPhoto(cam.files[0],img,b,key)})
-
+  [[sidEl,'id'],[snameEl,'name']].forEach(([el,key])=>{
+    el.addEventListener('pointerdown',()=>{el.readOnly=false;});
+    el.addEventListener('focus',()=>{el.readOnly=false;const list=b.querySelector(`.storeSuggestList[data-for="${key}"]`);hideAllLookupSuggests_(list);renderStoreSuggest_(b,key,el.value);});
+    el.addEventListener('input',e=>syncRealtime(key,e.target.value));
+    el.addEventListener('change',e=>syncRealtime(key,e.target.value));
+    el.addEventListener('blur',()=>setTimeout(()=>{
+      const selected=b._selectedStore;
+      const current=String(el.value||'').trim().toLowerCase();
+      const selectedValue=selected?String(selected[key]||'').trim().toLowerCase():'';
+      if(!b._store||current!==selectedValue){
+        if(selected)applyStoreSelection_(b,selected);
+        else{sidEl.value='';snameEl.value='';sidEl.readOnly=true;snameEl.readOnly=true;b._store=null;resetStorePricing_(b);}
+      }else{sidEl.readOnly=true;snameEl.readOnly=true;}
+      b.querySelector(`.storeSuggestList[data-for="${key}"]`)?.classList.add('hidden');
+    },180));
+  });
+  b.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost,up=row.querySelector('.fu'),cam=row.querySelector('.fc'),img=row.querySelector('.preview');row.querySelector('.cost').oninput=e=>e.target.value=rp(e.target.value);row.querySelector('.upload').onclick=()=>up.click();row.querySelector('.camera').onclick=()=>cam.click();up.onchange=()=>setPhoto(up.files[0],img,b,key);cam.onchange=()=>setPhoto(cam.files[0],img,b,key);});
 }
 
 function applyStorePricing(b,s){
@@ -975,6 +770,9 @@ function refreshStoreLists(){
       if(snameVal&&sidEl.value!==matched.id)sidEl.value=matched.id;
 
       b._store=matched;
+      b._selectedStore=matched;
+      if(sidEl)sidEl.readOnly=true;
+      if(snameEl)snameEl.readOnly=true;
 
       const limitText=b.querySelector('[data-cost=tkbm] .tkbmLimitText');
 
@@ -1067,39 +865,21 @@ function parseClockMinutes_(value,allow24=false){
 }
 
 function validate1(){
-
-  const timeInEl=id('timeIn'),timeOutEl=id('timeOut');
-
+  const timeInEl=id('timeIn'),timeOutEl=id('timeOut'),adhoc=state.adhocCrewMode&&String(id('crewId').value).toUpperCase()==='ADHOC';
   if(!id('date').value||!id('area').value||!id('crewId').value||!id('driver').value||!timeInEl.value||!timeOutEl.value)return toast('Lengkapi semua field wajib.'),false;
-
-
-
-  timeInEl.value=normalizeClockText_(timeInEl.value);
-
-  timeOutEl.value=normalizeClockText_(timeOutEl.value);
-
-
-
-  if(parseClockMinutes_(timeInEl.value,false)===null){
-
-    return toast('Jam Masuk tidak terbaca. Nilai terbaca: ['+String(timeInEl.value)+']. Pilih ulang Nama Driver agar jam masuk terisi kembali.'),false;
-
+  if(adhoc){
+    if(!id('plate').value.trim()||!id('unit').value.trim()||!id('vendor').value)return toast('Untuk Crew ID ADHOC, lengkapi Nama Driver, Nomor Polisi, Tipe Unit, Vendor, Jam Masuk, dan Jam Pulang.'),false;
+  }else{
+    const selected=areaCrews().find(c=>String(c.crewId||'').trim().toLowerCase()===String(id('crewId').value||'').trim().toLowerCase()&&String(c.driver||'').trim().toLowerCase()===String(id('driver').value||'').trim().toLowerCase());
+    if(!selected)return toast('Crew ID dan Nama Driver reguler wajib dipilih dari daftar master.'),false;
   }
-
-  if(parseClockMinutes_(timeOutEl.value,true)===null){
-
-    return toast('Jam Pulang harus format 24 jam. Isi 00:00–23:59 atau 24:00 untuk tepat tengah malam.'),false;
-
-  }
-
+  timeInEl.value=normalizeClockText_(timeInEl.value);timeOutEl.value=normalizeClockText_(timeOutEl.value);
+  if(parseClockMinutes_(timeInEl.value,false)===null)return toast('Jam Masuk tidak terbaca. Gunakan format HH:MM.'),false;
+  if(parseClockMinutes_(timeOutEl.value,true)===null)return toast('Jam Pulang harus format 24 jam. Isi 00:00–23:59 atau 24:00 untuk tepat tengah malam.'),false;
   const a=num(id('kmStart').value),b=num(id('kmEnd').value);
-
   if(!a||!b||b<=a)return toast('KM Akhir wajib lebih besar dari KM Awal.'),false;
-
   if(!state.odo.start||!state.odo.end)return toast('Foto Odometer KM Awal dan KM Akhir wajib.'),false;
-
   return true;
-
 }
 
 function overtimeFromInputs(){const x=parseClockMinutes_(id('timeIn').value,false),y0=parseClockMinutes_(id('timeOut').value,true);if(x===null||y0===null)return 0;let y=y0;if(y<x)y+=1440;return Math.max(0,Math.ceil(((y-x)/60)-9.5))}
@@ -1190,13 +970,19 @@ function validate2(){
 
   const wantSfp=!!id('choiceSfp')?.checked;
 
-  if(!wantStores&&!wantMutation&&!wantStandby&&!wantSfp)return toast('Pilih salah satu proses pengiriman.'),false;
+  const wantAdhoc=!!id('choiceAdhoc')?.checked;
+
+  if(!wantStores&&!wantMutation&&!wantStandby&&!wantSfp&&!wantAdhoc)return toast('Pilih salah satu proses pengiriman.'),false;
 
   if(wantSfp&&!isSfpAreaAllowed())return toast('Delivery SFP hanya tersedia untuk DPC Pondok Pinang, ADW Jakarta Timur A, ADW Jakarta Selatan, dan ADW Jakarta Pusat.'),false;
 
+  if(wantAdhoc&&(!state.adhocCrewMode||String(id('crewId').value).toUpperCase()!=='ADHOC'))return toast('Untuk proses ADHOC, pilih Crew ID ADHOC di Langkah 1 dan lengkapi data Crew secara manual.'),false;
+
+  if(!wantAdhoc&&state.adhocCrewMode&&(wantStores||wantSfp))return toast('Crew ID ADHOC hanya dapat digunakan bersama menu ADHOC.'),false;
+
   if(wantSfp){ensureSfpUI_();const rows=readSfpStores_();if(!rows.length)return toast('Tambahkan minimal satu toko Delivery SFP.'),false;for(const x of rows){if(!x.jobOrder||!x.name||!x.storeArea)return toast('Lengkapi No. Job Order, Nama Toko, dan Area Toko pada seluruh baris Delivery SFP.'),false;}}
 
-  if(wantStores){
+  if(wantStores||wantAdhoc){
 
     const boxes=$$('.storeCard');
 
@@ -1204,7 +990,8 @@ function validate2(){
 
     for(const b of boxes){
 
-      if(!b.querySelector('.sid').value||!b.querySelector('.sname').value)return toast('Lengkapi data toko.'),false;
+      const chosen=b._store,master=chosen&&areaStores().find(x=>String(x.id)===String(chosen.id)&&String(x.name)===String(chosen.name));
+      if(!b.querySelector('.sid').value||!b.querySelector('.sname').value||!master)return toast('Pilih ID Toko dan Nama Toko dari dropdown master. Data di luar daftar tidak bisa disubmit.'),false;
 
       const boxQty=b.querySelector('.boxTkbm:not(.hidden) .boxQty');
 
@@ -1222,7 +1009,7 @@ function validate2(){
 
         const key=row.dataset.cost,amount=costRowAmount(row);
 
-        if(key==='toll'&&isStoreTollArea())continue;
+        if(key==='toll'&&isStoreTollArea()&&!isStoreTollEvidenceArea())continue;
 
         if(amount>0&&!b._photos[key]){
 
@@ -1297,59 +1084,25 @@ function ensureSfpUI_(){const section=id('sfpSection');if(!section)return;const 
 function readSfpStores_(){const host=sfpContainer_();if(!host)return[];return[...host.querySelectorAll('.sfpStoreRow')].map(row=>({jobOrder:cleanJobOrder(row.querySelector('.sfpJobOrder')?.value||''),name:String(row.querySelector('.sfpStoreName')?.value||'').trim(),storeArea:String(row.querySelector('.sfpStoreArea')?.value||'').trim()}))}
 
 function syncModeSelection(changed=''){
-
-  const standby=id('choiceStandby');
-
-  const sfp=id('choiceSfp');
-
-  if(changed==='standby'&&standby?.checked){
-
-    id('choiceStore').checked=false;
-
-    id('choiceMutation').checked=false;
-
-    if(sfp)sfp.checked=false;
-
-  }else if(changed==='sfp'&&sfp?.checked){
-
-    if(standby)standby.checked=false;
-
-  }else if((changed==='store'&&id('choiceStore').checked)||(changed==='mutation'&&id('choiceMutation').checked)){
-
-    if(standby)standby.checked=false;
-
-  }
-
-  const wantStores=id('choiceStore').checked;
-
-  const wantMutation=id('choiceMutation').checked;
-
-  const wantStandby=!!standby?.checked;
-
-  const wantSfp=!!sfp?.checked;
-
-  id('storeSection').classList.toggle('hidden',!wantStores);
-
+  const standby=id('choiceStandby'),sfp=id('choiceSfp'),adhoc=id('choiceAdhoc'),store=id('choiceStore');
+  if(changed==='standby'&&standby?.checked){store.checked=false;id('choiceMutation').checked=false;if(sfp)sfp.checked=false;if(adhoc)adhoc.checked=false;}
+  else if(changed==='adhoc'&&adhoc?.checked){store.checked=false;if(sfp)sfp.checked=false;if(standby)standby.checked=false;}
+  else if(changed==='store'&&store.checked){if(adhoc)adhoc.checked=false;if(standby)standby.checked=false;}
+  else if(changed==='sfp'&&sfp?.checked){if(adhoc)adhoc.checked=false;if(standby)standby.checked=false;}
+  else if((changed==='mutation'&&id('choiceMutation').checked)){if(standby)standby.checked=false;}
+  const wantStores=store.checked,wantAdhoc=!!adhoc?.checked,wantMutation=id('choiceMutation').checked,wantStandby=!!standby?.checked,wantSfp=!!sfp?.checked;
+  const showStoreData=wantStores||wantAdhoc;
+  id('storeSection').classList.toggle('hidden',!showStoreData);
+  id('storeSectionTitle').textContent=wantAdhoc?'Input Data Kiriman Toko ADHOC':'Input Data Kiriman Toko';
+  id('storeSectionHint').textContent=wantAdhoc?'Pilih ID Toko dan Nama Toko dari master. Pengisian biaya dan evidence sama seperti toko reguler.':'Tambahkan data toko dan biaya yang dikeluarkan.';
   id('mutationSection').classList.toggle('hidden',!wantMutation);
-
   id('standbySection')?.classList.toggle('hidden',!wantStandby);
-
   id('sfpSection')?.classList.toggle('hidden',!wantSfp);
-
-  if(wantSfp)ensureSfpUI_();
-
-  id('mutation').checked=wantMutation;
-
-  if(wantStores&&!$$('.storeCard').length){storeCard();syncRitase()}
-
+  if(wantSfp)ensureSfpUI_();id('mutation').checked=wantMutation;
+  if(showStoreData&&!$$('.storeCard').length){storeCard();syncRitase();}
   if(wantMutation&&!id('mutationRows').querySelector('.mutationRowV2'))mutationMarkup();
-
-  if(!wantMutation){id('mutationRows').classList.add('hidden');}
-
-  else id('mutationRows').classList.remove('hidden');
-
+  if(!wantMutation)id('mutationRows').classList.add('hidden');else id('mutationRows').classList.remove('hidden');
   updateStoreTollVisibility();
-
 }
 
 
@@ -1364,9 +1117,11 @@ function payload(){
 
   const deliverySfp=!!id('choiceSfp')?.checked;
 
+  const adhoc=!!id('choiceAdhoc')?.checked;
+
   const mut=mutEnabled?id('mutationRows').querySelector('.mutationRowV2'):null;
 
-  const storeCards=wantStores?$$('.storeCard'):[];
+  const storeCards=(wantStores||adhoc)?$$('.storeCard'):[];
 
   const storeJobOrders=storeCards.map(b=>cleanJobOrder(b.querySelector('.storeJobOrder')?.value||''));
 
@@ -1387,6 +1142,8 @@ function payload(){
     header:{
 
       date:id('date').value,
+
+      deliveryType:adhoc?'ADHOC':(wantStores?'REGULER':''),
 
       area:id('area').value,
 
@@ -1422,9 +1179,13 @@ function payload(){
 
     deliverySfp,
 
+    adhoc,
+
+    deliveryType:adhoc?'ADHOC':(wantStores?'REGULER':''),
+
     sfpStores,
 
-    stores:wantStores?storeCards.map((b,i)=>{
+    stores:(wantStores||adhoc)?storeCards.map((b,i)=>{
 
       const costs={};
 
@@ -1441,6 +1202,8 @@ function payload(){
       return{
 
         ritase:i+1,
+
+        deliveryType:adhoc?'ADHOC':'REGULER',
 
         jobOrder:storeJobOrders[i]||sharedStoreJob||mutationJob,
 
@@ -1494,7 +1257,7 @@ function payload(){
 
 function dateId(v){const d=new Date(v+'T00:00:00');return new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}).format(d).replace(/\//g,'-')}
 
-function summary(){const p=payload(),total=p.stores.reduce((a,s)=>a+Object.values(s.costs).reduce((x,y)=>x+y,0),0),totalToko=p.stores.length+(p.deliverySfp?p.sfpStores.length:0),totalRitase=p.stores.length||(p.deliverySfp?p.sfpStores.length:0),standbyHtml=p.standby?`<h3>Standby</h3><div class="storeReview"><span class="ritLabel">Standby</span><div><div class="line1"><b>${esc(id('standbyJobOrder')?.value?cleanJobOrder(id('standbyJobOrder').value):'-')}</b></div></div></div>`:'',mutationHtml=p.mutation.enabled?`<h3>Detail Mutasi</h3><div class="storeReview mutationCompact"><span class="ritLabel">Mutasi</span><div><div class="line1"><b>${esc(p.mutation.jobOrder||'-')}</b></div><div class="routeText">${esc(p.mutation.from)} → ${esc((p.mutation.destinations||[]).join(' | '))}</div><div class="costChips"><span class="costChip">Toll Mutasi Rp ${rp(p.mutation.toll)}</span></div></div><b>Rp ${rp(p.mutation.toll)}</b></div>`:'';id('summary').innerHTML=`<div class="reviewHero"><div class="reviewStat"><small>Ritase</small><b>${totalRitase}</b></div><div class="reviewStat"><small>Toko</small><b>${totalToko}</b></div><div class="reviewStat"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div><div class="reviewStat"><small>Total Biaya</small><b>Rp ${rp(total)}</b></div></div><div class="summaryStack"><div class="summaryDetail summaryDate"><small>Tanggal Pengiriman</small><b>${esc(dateId(p.header.date))}</b></div><div class="summaryPair"><div class="summaryDetail"><small>Area</small><b>${esc(p.header.area)}</b></div><div class="summaryDetail"><small>Nomor Polisi</small><b>${esc(p.header.plate)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Crew ID</small><b>${esc(p.header.crewId)}</b></div><div class="summaryDetail"><small>Nama Driver</small><b>${esc(p.header.driver)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Nama Helper</small><b>${esc(p.header.helper||'-')}</b></div><div class="summaryDetail"><small>Vendor</small><b>${esc(p.header.vendor)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Jam Masuk</small><b>${esc(p.header.timeIn)}</b></div><div class="summaryDetail"><small>Jam Pulang</small><b>${esc(p.header.timeOut)}</b></div></div><div class="summaryDetail"><small>Tipe Unit</small><b>${esc(p.header.unit)}</b></div><div class="summaryPair"><div class="summaryDetail"><small>KM Awal</small><b>${esc(p.header.kmStart)}</b></div><div class="summaryDetail"><small>KM Akhir</small><b>${esc(p.header.kmEnd)}</b></div></div><div class="summaryDetail"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div></div>${p.stores.length?'<h3>Rincian Ritase & Biaya</h3>':''}${p.stores.map((s,i)=>`<div class="storeReview"><span class="ritLabel">Rit ${s.ritase}</span><div><div class="line1"><b>${esc(s.jobOrder||'-')}</b></div><div class="line1"><span>${esc(s.id)} · ${esc(s.name)}</span></div><div class="costChips"><span class="costChip">TKBM Rp ${rp(s.costs.tkbm)}</span><span class="costChip">Parkir Rp ${rp(s.costs.parking)}</span><span class="costChip">Giro Rp ${rp(s.costs.giro)}</span><span class="costChip">Keamanan Rp ${rp(s.costs.security)}</span><span class="costChip">Tol Rp ${rp(s.costs.toll)}</span><span class="costChip">Lain Rp ${rp(s.costs.other)}</span></div></div><b>Rp ${rp(Object.values(s.costs).reduce((a,b)=>a+b,0))}</b></div>`).join('')}${p.deliverySfp?'<h3>Delivery SFP</h3>'+p.sfpStores.map((x,i)=>`<div class="storeReview"><span class="ritLabel">Toko ${i+1}</span><div><b>${esc(x.jobOrder||'-')}</b><div>${esc(x.name)} · ${esc(x.storeArea)}</div></div></div>`).join(''):''}${mutationHtml}${standbyHtml}`}
+function summary(){const p=payload(),total=p.stores.reduce((a,s)=>a+Object.values(s.costs).reduce((x,y)=>x+y,0),0),totalToko=p.stores.length+(p.deliverySfp?p.sfpStores.length:0),totalRitase=p.stores.length||(p.deliverySfp?p.sfpStores.length:0),standbyHtml=p.standby?`<h3>Standby</h3><div class="storeReview"><span class="ritLabel">Standby</span><div><div class="line1"><b>${esc(id('standbyJobOrder')?.value?cleanJobOrder(id('standbyJobOrder').value):'-')}</b></div></div></div>`:'',mutationHtml=p.mutation.enabled?`<h3>Detail Mutasi</h3><div class="storeReview mutationCompact"><span class="ritLabel">Mutasi</span><div><div class="line1"><b>${esc(p.mutation.jobOrder||'-')}</b></div><div class="routeText">${esc(p.mutation.from)} → ${esc((p.mutation.destinations||[]).join(' | '))}</div><div class="costChips"><span class="costChip">Toll Mutasi Rp ${rp(p.mutation.toll)}</span></div></div><b>Rp ${rp(p.mutation.toll)}</b></div>`:'';id('summary').innerHTML=`<div class="reviewHero"><div class="reviewStat"><small>Ritase</small><b>${totalRitase}</b></div><div class="reviewStat"><small>Toko</small><b>${totalToko}</b></div><div class="reviewStat"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div><div class="reviewStat"><small>Total Biaya</small><b>Rp ${rp(total)}</b></div></div><div class="summaryStack"><div class="summaryDetail summaryDate"><small>Tanggal Pengiriman</small><b>${esc(dateId(p.header.date))}</b></div><div class="summaryPair"><div class="summaryDetail"><small>Area</small><b>${esc(p.header.area)}</b></div><div class="summaryDetail"><small>Nomor Polisi</small><b>${esc(p.header.plate)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Crew ID</small><b>${esc(p.header.crewId)}</b></div><div class="summaryDetail"><small>Nama Driver</small><b>${esc(p.header.driver)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Nama Helper</small><b>${esc(p.header.helper||'-')}</b></div><div class="summaryDetail"><small>Vendor</small><b>${esc(p.header.vendor)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Jam Masuk</small><b>${esc(p.header.timeIn)}</b></div><div class="summaryDetail"><small>Jam Pulang</small><b>${esc(p.header.timeOut)}</b></div></div><div class="summaryDetail"><small>Tipe Unit</small><b>${esc(p.header.unit)}</b></div><div class="summaryPair"><div class="summaryDetail"><small>KM Awal</small><b>${esc(p.header.kmStart)}</b></div><div class="summaryDetail"><small>KM Akhir</small><b>${esc(p.header.kmEnd)}</b></div></div><div class="summaryDetail"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div></div>${p.stores.length?`<h3>${p.adhoc?'Rincian Kiriman ADHOC':'Rincian Ritase & Biaya'}</h3>`:''}${p.stores.map((s,i)=>`<div class="storeReview"><span class="ritLabel">Rit ${s.ritase}</span><div><div class="line1"><b>${esc(s.jobOrder||'-')}</b></div><div class="line1"><span>${esc(s.id)} · ${esc(s.name)}</span></div><div class="costChips"><span class="costChip">TKBM Rp ${rp(s.costs.tkbm)}</span><span class="costChip">Parkir Rp ${rp(s.costs.parking)}</span><span class="costChip">Giro Rp ${rp(s.costs.giro)}</span><span class="costChip">Keamanan Rp ${rp(s.costs.security)}</span><span class="costChip">Tol Rp ${rp(s.costs.toll)}</span><span class="costChip">Lain Rp ${rp(s.costs.other)}</span></div></div><b>Rp ${rp(Object.values(s.costs).reduce((a,b)=>a+b,0))}</b></div>`).join('')}${p.deliverySfp?'<h3>Delivery SFP</h3>'+p.sfpStores.map((x,i)=>`<div class="storeReview"><span class="ritLabel">Toko ${i+1}</span><div><b>${esc(x.jobOrder||'-')}</b><div>${esc(x.name)} · ${esc(x.storeArea)}</div></div></div>`).join(''):''}${mutationHtml}${standbyHtml}`}
 
 function downloadUrl(u){const m=String(u).match(/[-\w]{25,}/);return m?`https://drive.google.com/uc?export=download&id=${m[0]}`:u}
 
@@ -3188,11 +2951,11 @@ document.addEventListener('pointerdown',e=>{
 
 setupCrewRealtimeLookup();
 
-id('choiceStore').onchange=()=>syncModeSelection('store');id('choiceMutation').onchange=()=>syncModeSelection('mutation');id('choiceStandby')?.addEventListener('change',()=>syncModeSelection('standby'));id('choiceSfp')?.addEventListener('change',()=>{syncModeSelection('sfp');refreshCrewLists();if(id('choiceSfp').checked&&!isSfpAreaAllowed())toast('Delivery SFP hanya untuk 4 area yang ditentukan. Kembali ke Langkah 1 dan pilih salah satu area SFP.');});if(id('standbyJobOrder'))id('standbyJobOrder').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'')};
+id('choiceStore').onchange=()=>syncModeSelection('store');id('choiceMutation').onchange=()=>syncModeSelection('mutation');id('choiceStandby')?.addEventListener('change',()=>syncModeSelection('standby'));id('choiceSfp')?.addEventListener('change',()=>{syncModeSelection('sfp');refreshCrewLists();if(id('choiceSfp').checked&&!isSfpAreaAllowed())toast('Delivery SFP hanya untuk 4 area yang ditentukan. Kembali ke Langkah 1 dan pilih salah satu area SFP.');});id('choiceAdhoc')?.addEventListener('change',()=>{syncModeSelection('adhoc');});if(id('standbyJobOrder'))id('standbyJobOrder').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'')};
 
 id('overtimeReason').addEventListener('focus',()=>refreshOvertimeReasons(true));id('overtimeReason').addEventListener('pointerdown',()=>refreshOvertimeReasons());id('addStore').onclick=()=>{storeCard();syncRitase()};
 
-id('area').onchange=refreshArea;id('date').onchange=()=>{const c=areaCrews().find(x=>String(x.crewId||'').toLowerCase()===String(id('crewId').value||'').trim().toLowerCase());if(c)autoTime(c)};id('helper').oninput=e=>e.target.value=proper(e.target.value);id('plate').oninput=e=>e.target.value=plate(e.target.value);id('timeOut').placeholder='HH:MM (00:00–24:00)';id('timeOut').setAttribute('inputmode','numeric');id('timeOut').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;updateOvertimeReason()};['kmStart','kmEnd'].forEach(x=>id(x).oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'');updateKmWarning()});id('mutation').onchange=()=>{const on=id('mutation').checked;id('mutationRows').classList.toggle('hidden',!on);if(on)mutationMarkup();else id('mutationRows').innerHTML='';updateStoreTollVisibility()};
+id('area').onchange=refreshArea;id('date').onchange=()=>{if(state.adhocCrewMode)return;const c=areaCrews().find(x=>String(x.crewId||'').toLowerCase()===String(id('crewId').value||'').trim().toLowerCase());if(c)autoTime(c)};id('helper').oninput=e=>e.target.value=proper(e.target.value);id('driver').oninput=e=>{if(state.adhocCrewMode)e.target.value=proper(e.target.value)};id('plate').oninput=e=>e.target.value=plate(e.target.value);id('unit').oninput=e=>{if(state.adhocCrewMode)e.target.value=e.target.value.toUpperCase()};id('timeIn').oninput=e=>{if(state.adhocCrewMode){let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;updateOvertimeReason()}};id('timeOut').placeholder='HH:MM (00:00–24:00)';id('timeOut').setAttribute('inputmode','numeric');id('timeOut').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;updateOvertimeReason()};['kmStart','kmEnd'].forEach(x=>id(x).oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'');updateKmWarning()});id('mutation').onchange=()=>{const on=id('mutation').checked;id('mutationRows').classList.toggle('hidden',!on);if(on)mutationMarkup();else id('mutationRows').innerHTML='';updateStoreTollVisibility()};
 
 $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUpload':'odoEndUpload').click());[['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
 
