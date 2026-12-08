@@ -11,8 +11,10 @@ let SUMMARY_AUTO_REFRESH_TIMER=null;
 const COSTS=[['tkbm','Biaya TKBM'],['parking','Biaya Parkir Liar'],['giro','Biaya Giro'],['security','Biaya Keamanan'],['toll','Biaya Tol'],['other','Biaya Lain-lain']];
 
 const STORE_TOLL_AREAS=['ADW SERANG','ADW RANGKAS'];
+const SFP_ALLOWED_AREAS=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat'];
 
 const isStoreTollArea=()=>STORE_TOLL_AREAS.includes(norm(id('area')?.value||''));
+const isSfpAreaAllowed=()=>SFP_ALLOWED_AREAS.map(norm).includes(norm(id('area')?.value||''));
 
 function updateStoreTollVisibility(){
 
@@ -182,11 +184,9 @@ function areaCrews(){
 
   const selectedArea=String(id('area')?.value||'').trim();
 
-  const sfpAreas=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat'];
-
   if(id('choiceSfp')?.checked){
 
-    const allowed=sfpAreas.map(norm);
+    const allowed=SFP_ALLOWED_AREAS.map(norm);
 
     all=all.filter(x=>allowed.includes(norm(x.appArea||x.area)));
 
@@ -478,6 +478,14 @@ function refreshArea(){
 
   ['crewId','driver','plate','unit','vendor','timeIn'].forEach(x=>id(x).value='');
 
+  if(id('choiceSfp')?.checked&&!isSfpAreaAllowed()){
+
+    id('choiceSfp').checked=false;
+
+    syncModeSelection('sfp');
+
+  }
+
   refreshCrewLists();
 
   refreshStoreLists();
@@ -610,11 +618,15 @@ async function waitForPhotoCompression(){
 
   Object.keys(state.odoErrors||{}).forEach(k=>errors.push('Odometer '+k+': '+state.odoErrors[k]));
 
-  $$('.storeCard').forEach((card,index)=>{
+  if(id('choiceStore')?.checked){
 
-    Object.keys(card._photoErrors||{}).forEach(k=>errors.push('Rit '+(index+1)+' / '+k+': '+card._photoErrors[k]));
+    $$('.storeCard').forEach((card,index)=>{
 
-  });
+      Object.keys(card._photoErrors||{}).forEach(k=>errors.push('Rit '+(index+1)+' / '+k+': '+card._photoErrors[k]));
+
+    });
+
+  }
 
   if(errors.length)throw new Error('Ada foto yang gagal dikompresi. '+errors.join(' | '));
 
@@ -628,19 +640,23 @@ async function waitForPhotoCompression(){
 
   });
 
-  $$('.storeCard').forEach((card,index)=>{
+  if(id('choiceStore')?.checked){
 
-    card.querySelectorAll('[data-cost]').forEach(row=>{
+    $$('.storeCard').forEach((card,index)=>{
 
-      const key=row.dataset.cost;
+      card.querySelectorAll('[data-cost]').forEach(row=>{
 
-      const selected=row.querySelector('.fu')?.files?.length||row.querySelector('.fc')?.files?.length;
+        const key=row.dataset.cost;
 
-      if(selected&&!card._photos?.[key])errors.push('Foto Rit '+(index+1)+' '+key+' belum siap.');
+        const selected=row.querySelector('.fu')?.files?.length||row.querySelector('.fc')?.files?.length;
+
+        if(selected&&!card._photos?.[key])errors.push('Foto Rit '+(index+1)+' '+key+' belum siap.');
+
+      });
 
     });
 
-  });
+  }
 
   if(errors.length)throw new Error(errors.join(' | '));
 
@@ -1174,11 +1190,9 @@ function validate2(){
 
   const wantSfp=!!id('choiceSfp')?.checked;
 
-  const sfpAreas=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat'].map(norm);
-
   if(!wantStores&&!wantMutation&&!wantStandby&&!wantSfp)return toast('Pilih salah satu proses pengiriman.'),false;
 
-  if(wantSfp&&!sfpAreas.includes(norm(id('area')?.value)))return toast('Delivery SFP hanya tersedia untuk DPC Pondok Pinang, ADW Jakarta Timur A, ADW Jakarta Selatan, dan ADW Jakarta Pusat.'),false;
+  if(wantSfp&&!isSfpAreaAllowed())return toast('Delivery SFP hanya tersedia untuk DPC Pondok Pinang, ADW Jakarta Timur A, ADW Jakarta Selatan, dan ADW Jakarta Pusat.'),false;
 
   if(wantSfp){ensureSfpUI_();const rows=readSfpStores_();if(!rows.length)return toast('Tambahkan minimal satu toko Delivery SFP.'),false;for(const x of rows){if(!x.jobOrder||!x.name||!x.storeArea)return toast('Lengkapi No. Job Order, Nama Toko, dan Area Toko pada seluruh baris Delivery SFP.'),false;}}
 
@@ -1264,7 +1278,9 @@ function addSfpStoreRow_(){
 
   const n=host.querySelectorAll('.sfpStoreRow').length+1,row=document.createElement('div');
 
-  row.className='sfpStoreRow storeCard';
+  row.className='sfpStoreRow';
+
+  row.style.cssText='border:1px solid #e2e8f0;border-radius:14px;padding:14px;margin-bottom:12px;background:#fff;';
 
   row.innerHTML=`<div class="storeHead"><b>Toko ${n}</b>${n>1?'<button class="removeBtn" type="button" aria-label="Hapus toko">×</button>':''}</div><div class="grid"><div class="field"><label class="req">No. Job Order</label><div class="joInputWrap"><b>JO-</b><input class="sfpJobOrder" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order"></div></div><div class="field"><label class="req">Nama Toko</label><input class="sfpStoreName" autocomplete="off" placeholder="Nama Toko"></div><div class="field"><label class="req">Area Toko</label><input class="sfpStoreArea" autocomplete="off" placeholder="Area Toko"></div></div>`;
 
@@ -1284,11 +1300,19 @@ function syncModeSelection(changed=''){
 
   const standby=id('choiceStandby');
 
+  const sfp=id('choiceSfp');
+
   if(changed==='standby'&&standby?.checked){
 
     id('choiceStore').checked=false;
 
     id('choiceMutation').checked=false;
+
+    if(sfp)sfp.checked=false;
+
+  }else if(changed==='sfp'&&sfp?.checked){
+
+    if(standby)standby.checked=false;
 
   }else if((changed==='store'&&id('choiceStore').checked)||(changed==='mutation'&&id('choiceMutation').checked)){
 
@@ -1302,7 +1326,7 @@ function syncModeSelection(changed=''){
 
   const wantStandby=!!standby?.checked;
 
-  const wantSfp=!!id('choiceSfp')?.checked;
+  const wantSfp=!!sfp?.checked;
 
   id('storeSection').classList.toggle('hidden',!wantStores);
 
@@ -1338,6 +1362,8 @@ function payload(){
 
   const standby=!!id('choiceStandby')?.checked;
 
+  const deliverySfp=!!id('choiceSfp')?.checked;
+
   const mut=mutEnabled?id('mutationRows').querySelector('.mutationRowV2'):null;
 
   const storeCards=wantStores?$$('.storeCard'):[];
@@ -1351,6 +1377,10 @@ function payload(){
   const mutationJob=cleanJobOrder(mut?.querySelector('.mutationJobOrder')?.value||'');
 
   const standbyJob=cleanJobOrder(id('standbyJobOrder')?.value||'');
+
+  const sfpStores=deliverySfp?readSfpStores_():[];
+
+  const firstSfpJob=sfpStores.find(x=>x.jobOrder)?.jobOrder||'';
 
   return{
 
@@ -1378,7 +1408,7 @@ function payload(){
 
       reasonOvertime:overtimeFromInputs()>0?id('overtimeReason').value:'',
 
-      jobOrder:standby?standbyJob:'',
+      jobOrder:standby?standbyJob:(deliverySfp&&!wantStores&&!mutEnabled?firstSfpJob:''),
 
       kmStart:num(id('kmStart').value),
 
@@ -1390,9 +1420,9 @@ function payload(){
 
     standby,
 
-    deliverySfp:!!id('choiceSfp')?.checked,
+    deliverySfp,
 
-    sfpStores:!!id('choiceSfp')?.checked?readSfpStores_():[],
+    sfpStores,
 
     stores:wantStores?storeCards.map((b,i)=>{
 
@@ -1464,13 +1494,11 @@ function payload(){
 
 function dateId(v){const d=new Date(v+'T00:00:00');return new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}).format(d).replace(/\//g,'-')}
 
-function summary(){const p=payload(),total=p.stores.reduce((a,s)=>a+Object.values(s.costs).reduce((x,y)=>x+y,0),0),standbyHtml=p.standby?`<h3>Standby</h3><div class="storeReview"><span class="ritLabel">Standby</span><div><div class="line1"><b>${esc(id('standbyJobOrder')?.value?cleanJobOrder(id('standbyJobOrder').value):'-')}</b></div></div></div>`:'',mutationHtml=p.mutation.enabled?`<h3>Detail Mutasi</h3><div class="storeReview mutationCompact"><span class="ritLabel">Mutasi</span><div><div class="line1"><b>${esc(p.mutation.jobOrder||'-')}</b></div><div class="routeText">${esc(p.mutation.from)} → ${esc((p.mutation.destinations||[]).join(' | '))}</div><div class="costChips"><span class="costChip">Toll Mutasi Rp ${rp(p.mutation.toll)}</span></div></div><b>Rp ${rp(p.mutation.toll)}</b></div>`:'';id('summary').innerHTML=`<div class="reviewHero"><div class="reviewStat"><small>Ritase</small><b>${p.stores.length}</b></div><div class="reviewStat"><small>Toko</small><b>${p.stores.length}</b></div><div class="reviewStat"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div><div class="reviewStat"><small>Total Biaya</small><b>Rp ${rp(total)}</b></div></div><div class="summaryStack"><div class="summaryDetail summaryDate"><small>Tanggal Pengiriman</small><b>${esc(dateId(p.header.date))}</b></div><div class="summaryPair"><div class="summaryDetail"><small>Area</small><b>${esc(p.header.area)}</b></div><div class="summaryDetail"><small>Nomor Polisi</small><b>${esc(p.header.plate)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Crew ID</small><b>${esc(p.header.crewId)}</b></div><div class="summaryDetail"><small>Nama Driver</small><b>${esc(p.header.driver)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Nama Helper</small><b>${esc(p.header.helper||'-')}</b></div><div class="summaryDetail"><small>Vendor</small><b>${esc(p.header.vendor)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Jam Masuk</small><b>${esc(p.header.timeIn)}</b></div><div class="summaryDetail"><small>Jam Pulang</small><b>${esc(p.header.timeOut)}</b></div></div><div class="summaryDetail"><small>Tipe Unit</small><b>${esc(p.header.unit)}</b></div><div class="summaryPair"><div class="summaryDetail"><small>KM Awal</small><b>${esc(p.header.kmStart)}</b></div><div class="summaryDetail"><small>KM Akhir</small><b>${esc(p.header.kmEnd)}</b></div></div><div class="summaryDetail"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div></div>${p.stores.length?'<h3>Rincian Ritase & Biaya</h3>':''}${p.stores.map((s,i)=>`<div class="storeReview"><span class="ritLabel">Rit ${s.ritase}</span><div><div class="line1"><b>${esc(s.jobOrder||'-')}</b></div><div class="line1"><span>${esc(s.id)} · ${esc(s.name)}</span></div><div class="costChips"><span class="costChip">TKBM Rp ${rp(s.costs.tkbm)}</span><span class="costChip">Parkir Rp ${rp(s.costs.parking)}</span><span class="costChip">Giro Rp ${rp(s.costs.giro)}</span><span class="costChip">Keamanan Rp ${rp(s.costs.security)}</span><span class="costChip">Tol Rp ${rp(s.costs.toll)}</span><span class="costChip">Lain Rp ${rp(s.costs.other)}</span></div></div><b>Rp ${rp(Object.values(s.costs).reduce((a,b)=>a+b,0))}</b></div>`).join('')}${p.deliverySfp?'<h3>Delivery SFP</h3>'+p.sfpStores.map((x,i)=>`<div class="storeReview"><span class="ritLabel">Toko ${i+1}</span><div><b>${esc(x.jobOrder||'-')}</b><div>${esc(x.name)} · ${esc(x.storeArea)}</div></div></div>`).join(''):''}${mutationHtml}${standbyHtml}`}
+function summary(){const p=payload(),total=p.stores.reduce((a,s)=>a+Object.values(s.costs).reduce((x,y)=>x+y,0),0),totalToko=p.stores.length+(p.deliverySfp?p.sfpStores.length:0),totalRitase=p.stores.length||(p.deliverySfp?p.sfpStores.length:0),standbyHtml=p.standby?`<h3>Standby</h3><div class="storeReview"><span class="ritLabel">Standby</span><div><div class="line1"><b>${esc(id('standbyJobOrder')?.value?cleanJobOrder(id('standbyJobOrder').value):'-')}</b></div></div></div>`:'',mutationHtml=p.mutation.enabled?`<h3>Detail Mutasi</h3><div class="storeReview mutationCompact"><span class="ritLabel">Mutasi</span><div><div class="line1"><b>${esc(p.mutation.jobOrder||'-')}</b></div><div class="routeText">${esc(p.mutation.from)} → ${esc((p.mutation.destinations||[]).join(' | '))}</div><div class="costChips"><span class="costChip">Toll Mutasi Rp ${rp(p.mutation.toll)}</span></div></div><b>Rp ${rp(p.mutation.toll)}</b></div>`:'';id('summary').innerHTML=`<div class="reviewHero"><div class="reviewStat"><small>Ritase</small><b>${totalRitase}</b></div><div class="reviewStat"><small>Toko</small><b>${totalToko}</b></div><div class="reviewStat"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div><div class="reviewStat"><small>Total Biaya</small><b>Rp ${rp(total)}</b></div></div><div class="summaryStack"><div class="summaryDetail summaryDate"><small>Tanggal Pengiriman</small><b>${esc(dateId(p.header.date))}</b></div><div class="summaryPair"><div class="summaryDetail"><small>Area</small><b>${esc(p.header.area)}</b></div><div class="summaryDetail"><small>Nomor Polisi</small><b>${esc(p.header.plate)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Crew ID</small><b>${esc(p.header.crewId)}</b></div><div class="summaryDetail"><small>Nama Driver</small><b>${esc(p.header.driver)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Nama Helper</small><b>${esc(p.header.helper||'-')}</b></div><div class="summaryDetail"><small>Vendor</small><b>${esc(p.header.vendor)}</b></div></div><div class="summaryPair"><div class="summaryDetail"><small>Jam Masuk</small><b>${esc(p.header.timeIn)}</b></div><div class="summaryDetail"><small>Jam Pulang</small><b>${esc(p.header.timeOut)}</b></div></div><div class="summaryDetail"><small>Tipe Unit</small><b>${esc(p.header.unit)}</b></div><div class="summaryPair"><div class="summaryDetail"><small>KM Awal</small><b>${esc(p.header.kmStart)}</b></div><div class="summaryDetail"><small>KM Akhir</small><b>${esc(p.header.kmEnd)}</b></div></div><div class="summaryDetail"><small>Total KM</small><b>${p.header.kmEnd-p.header.kmStart}</b></div></div>${p.stores.length?'<h3>Rincian Ritase & Biaya</h3>':''}${p.stores.map((s,i)=>`<div class="storeReview"><span class="ritLabel">Rit ${s.ritase}</span><div><div class="line1"><b>${esc(s.jobOrder||'-')}</b></div><div class="line1"><span>${esc(s.id)} · ${esc(s.name)}</span></div><div class="costChips"><span class="costChip">TKBM Rp ${rp(s.costs.tkbm)}</span><span class="costChip">Parkir Rp ${rp(s.costs.parking)}</span><span class="costChip">Giro Rp ${rp(s.costs.giro)}</span><span class="costChip">Keamanan Rp ${rp(s.costs.security)}</span><span class="costChip">Tol Rp ${rp(s.costs.toll)}</span><span class="costChip">Lain Rp ${rp(s.costs.other)}</span></div></div><b>Rp ${rp(Object.values(s.costs).reduce((a,b)=>a+b,0))}</b></div>`).join('')}${p.deliverySfp?'<h3>Delivery SFP</h3>'+p.sfpStores.map((x,i)=>`<div class="storeReview"><span class="ritLabel">Toko ${i+1}</span><div><b>${esc(x.jobOrder||'-')}</b><div>${esc(x.name)} · ${esc(x.storeArea)}</div></div></div>`).join(''):''}${mutationHtml}${standbyHtml}`}
 
 function downloadUrl(u){const m=String(u).match(/[-\w]{25,}/);return m?`https://drive.google.com/uc?export=download&id=${m[0]}`:u}
 
 async function poll(job){let delay=3500,failures=0,lastStatus='PENDING';while(true){await new Promise(r=>setTimeout(r,delay));try{const x=await api('status',{jobId:job});failures=0;lastStatus=String(x.status||'PENDING').toUpperCase();const statusEl=id('pdfStatus');if(lastStatus==='DONE'){const url=downloadUrl(x.pdfUrl);if(statusEl)statusEl.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return}if(lastStatus==='NOT_FOUND'){if(statusEl)statusEl.textContent='Data tersimpan. Callsheet PDF tetap di buat di file data area! Antrean sedang disinkronkan...';delay=7000;continue}if(lastStatus.startsWith('ERROR')){if(statusEl)statusEl.textContent='PDF gagal diproses: '+(x.message||lastStatus);return}if(statusEl)statusEl.textContent=lastStatus==='PROCESSING'?'PDF sedang dibuat...':'Antrean PDF sedang menunggu...';delay=5000}catch(err){failures++;const statusEl=id('pdfStatus');if(statusEl)statusEl.textContent='Koneksi ke server terganggu. Mencoba kembali ('+failures+')...';delay=Math.min(12000,3500+failures*1500)}}}
-
-
 
 // ================= TANGGAL & WEEK (ACUAN SENIN-MINGGU, BAHASA INDONESIA) =================
 
@@ -1542,11 +1570,9 @@ function isWeekendIsoDate_(iso){
 
   const day=d.getDay();
 
-  return day===0||day===6; // 0 = Minggu, 6 = Sabtu
+  return day===0||day===6;
 
 }
-
-// Acuan minggu Senin-Minggu (ISO Week: Senin = hari ke-1, minggu dimulai Senin)
 
 function mondayWeekNumberFromIso_(iso){
 
@@ -1556,7 +1582,7 @@ function mondayWeekNumberFromIso_(iso){
 
   const utc=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));
 
-  const dayNum=utc.getUTCDay()||7; // Senin = 1 .. Minggu = 7
+  const dayNum=utc.getUTCDay()||7;
 
   utc.setUTCDate(utc.getUTCDate()+4-dayNum);
 
@@ -1785,10 +1811,6 @@ function populateSummaryDateOptions_(selectedWeek=''){
   applyWeekendStyleToSelect_(dateSel);
 
 }
-
-// ================================================================================
-
-
 
 function extractSummaryArray(raw){
 
@@ -2208,10 +2230,6 @@ async function openSummaryUnlocked(){
 
 function closeSummary(){if(SUMMARY_AUTO_REFRESH_TIMER)clearInterval(SUMMARY_AUTO_REFRESH_TIMER);SUMMARY_AUTO_REFRESH_TIMER=null;id('summaryScreen').classList.add('hidden');id('form').classList.remove('hidden');id('progress').classList.remove('hidden');id('stepBadge').classList.remove('hidden');DASHBOARD_ROLE='';scrollTo({top:0})}
 
-
-
-// ================= CALLSHEET WORKER MONITOR (SUMMARY) =================
-
 let SUMMARY_WORKER_AUTH=false, SUMMARY_WORKER_DATA=null, SUMMARY_WORKER_REFRESH_TIMER=null;
 
 function ensureSummaryWorkerMonitorPanel(){
@@ -2355,10 +2373,6 @@ async function runSummaryWorkerAction(action,success){try{const r=await workerAp
 async function applySummaryWorkerCount(){const input=id('summaryWorkerCount'),n=Number(input.value);if(!Number.isInteger(n)||n<1||n>10){toast('Job per Run harus 1–10.');return}try{const r=await workerApi('workerSetLimit',{count:n,limit:n});if(!r||r.ok===false)throw new Error(r&&r.message||'Gagal mengubah jumlah Worker.');toast('Batas job per eksekusi disetel menjadi '+n+'.');await refreshSummaryWorkerMonitor(true)}catch(e){toast(e.message)}}
 
 async function checkSummaryWorkerHealth(){const out=id('summaryWorkerHealthText');out.textContent='Memeriksa kondisi Worker...';try{const r=await workerApi('workerHealth');if(!r||!r.ok)throw new Error(r&&r.message||'Health check gagal.');const d=r.data||{};out.textContent='Health Check · Pool '+d.pool+' · Worker '+d.configuredWorkers+' · Trigger '+d.workerTriggers+' · Dicek '+new Date(d.checkedAt||Date.now()).toLocaleString('id-ID')+(d.warning?' · PERINGATAN: '+d.warning:' · Tidak ada peringatan trigger.');await refreshSummaryWorkerMonitor(true)}catch(e){out.textContent='Health Check gagal: '+e.message}}
-
-// ================= END WORKER MONITOR =================
-
-
 
 function ensureCallsheetDashboardPanel(){
 
@@ -2972,8 +2986,6 @@ function renderSummary(){
 
 }
 
-
-
 function fakePhoto(t){const c=document.createElement('canvas');c.width=700;c.height=400;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,700,400);g.addColorStop(0,'#143e6a');g.addColorStop(1,'#43d4b1');x.fillStyle=g;x.fillRect(0,0,700,400);x.fillStyle='white';x.textAlign='center';x.font='bold 38px Arial';x.fillText('TEST EVIDENCE',350,180);x.font='24px Arial';x.fillText(t,350,230);return c.toDataURL('image/jpeg',.75)}
 
 function openAdmin(){if(state.admin){state.admin=false;id('adminFill').classList.add('hidden');id('adminLock').textContent='🔒';toast('Mode Admin dikunci kembali.');return}id('adminPin').value='';id('adminError').textContent='';id('adminModal').classList.remove('hidden')}function closeAdmin(){id('adminModal').classList.add('hidden')}function verify(){if(id('adminPin').value!=='9940')return id('adminError').textContent='PIN salah.';state.admin=true;id('adminFill').classList.remove('hidden');id('adminLock').textContent='🔓';closeAdmin()}
@@ -3024,8 +3036,6 @@ function applyBootstrapData(rawData,fromCache=false){
 
   const keepMutToll=id('mutationRows')?.querySelector('.mutToll')?.value||'0';
 
-
-
   const nextData={
 
     areas:Array.isArray(rawData?.areas)?rawData.areas:[],
@@ -3046,8 +3056,6 @@ function applyBootstrapData(rawData,fromCache=false){
 
   const changed=prevSig!==nextSig;
 
-
-
   if(!changed){
 
     DATA=nextData;
@@ -3062,11 +3070,7 @@ function applyBootstrapData(rawData,fromCache=false){
 
   }
 
-
-
   DATA=nextData;
-
-
 
   id('area').innerHTML='<option value="">Pilih Area</option>'+DATA.areas.map(x=>`<option>${esc(x)}</option>`).join('');
 
@@ -3091,8 +3095,6 @@ function applyBootstrapData(rawData,fromCache=false){
   refreshCrewLists();
 
   refreshStoreLists();
-
-
 
   if(id('mutation').checked){
 
@@ -3119,8 +3121,6 @@ function applyBootstrapData(rawData,fromCache=false){
     }
 
   }
-
-
 
   renderOvertimeReasonOptions(DATA.overtimeReasons,keepOvertimeReason);
 
@@ -3188,15 +3188,13 @@ document.addEventListener('pointerdown',e=>{
 
 setupCrewRealtimeLookup();
 
-id('choiceStore').onchange=()=>syncModeSelection('store');id('choiceMutation').onchange=()=>syncModeSelection('mutation');id('choiceStandby')?.addEventListener('change',()=>syncModeSelection('standby'));id('choiceSfp')?.addEventListener('change',()=>{syncModeSelection('sfp');refreshCrewLists();if(id('choiceSfp').checked&&!['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat'].map(norm).includes(norm(id('area').value)))toast('Delivery SFP hanya untuk 4 area yang ditentukan. Kembali ke Langkah 1 dan pilih salah satu area SFP.');});if(id('standbyJobOrder'))id('standbyJobOrder').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'')};
+id('choiceStore').onchange=()=>syncModeSelection('store');id('choiceMutation').onchange=()=>syncModeSelection('mutation');id('choiceStandby')?.addEventListener('change',()=>syncModeSelection('standby'));id('choiceSfp')?.addEventListener('change',()=>{syncModeSelection('sfp');refreshCrewLists();if(id('choiceSfp').checked&&!isSfpAreaAllowed())toast('Delivery SFP hanya untuk 4 area yang ditentukan. Kembali ke Langkah 1 dan pilih salah satu area SFP.');});if(id('standbyJobOrder'))id('standbyJobOrder').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'')};
 
 id('overtimeReason').addEventListener('focus',()=>refreshOvertimeReasons(true));id('overtimeReason').addEventListener('pointerdown',()=>refreshOvertimeReasons());id('addStore').onclick=()=>{storeCard();syncRitase()};
 
 id('area').onchange=refreshArea;id('date').onchange=()=>{const c=areaCrews().find(x=>String(x.crewId||'').toLowerCase()===String(id('crewId').value||'').trim().toLowerCase());if(c)autoTime(c)};id('helper').oninput=e=>e.target.value=proper(e.target.value);id('plate').oninput=e=>e.target.value=plate(e.target.value);id('timeOut').placeholder='HH:MM (00:00–24:00)';id('timeOut').setAttribute('inputmode','numeric');id('timeOut').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.target.value=d.length>2?d.slice(0,2)+':'+d.slice(2):d;updateOvertimeReason()};['kmStart','kmEnd'].forEach(x=>id(x).oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'');updateKmWarning()});id('mutation').onchange=()=>{const on=id('mutation').checked;id('mutationRows').classList.toggle('hidden',!on);if(on)mutationMarkup();else id('mutationRows').innerHTML='';updateStoreTollVisibility()};
 
 $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUpload':'odoEndUpload').click());[['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
-
-
 
 async function submitWithRecovery_(formPayload) {
 
@@ -3209,8 +3207,6 @@ async function submitWithRecovery_(formPayload) {
   const body = Object.assign({}, formPayload, { requestId });
 
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-
 
   let accepted = false;
 
@@ -3294,11 +3290,7 @@ async function submitWithRecovery_(formPayload) {
 
   }
 
-
-
   if (!accepted) throw new Error('Server belum mengonfirmasi antrean. Jangan membuat transaksi baru; periksa status request yang sama.');
-
-
 
   const started = Date.now();
 
@@ -3334,8 +3326,6 @@ async function submitWithRecovery_(formPayload) {
 
     }
 
-
-
     const overlaySmall = id('overlay')?.querySelector('small');
 
     const stageText = response?.stage || response?.message || 'Menunggu worker memproses transaksi';
@@ -3348,25 +3338,17 @@ async function submitWithRecovery_(formPayload) {
 
     }
 
-
-
     await sleep(delay);
 
     try {
 
       response = await api('submitStatus', { requestId });
 
-    } catch (err) {
-
-      // Transient status polling error; keep the same request ID and continue.
-
-    }
+    } catch (err) {}
 
     delay = Math.min(5000, delay + 400);
 
   }
-
-
 
   const uncertain = new Error('Worker belum menyelesaikan pengiriman ke Area. Jangan tekan Submit ulang; periksa status transaksi terlebih dahulu.');
 
@@ -3375,8 +3357,6 @@ async function submitWithRecovery_(formPayload) {
   throw uncertain;
 
 }
-
-
 
 id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};id('back').onclick=()=>show(Math.max(1,step-1));id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();const photoPayloadCheck=payload();const missingPhotoPayload=[];if(id('odoStartUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.start)missingPhotoPayload.push('Odometer awal');if(id('odoEndUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.end)missingPhotoPayload.push('Odometer akhir');photoPayloadCheck.stores.forEach((store,i)=>{const card=$$('.storeCard')[i];card?.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost;const chosen=!!(row.querySelector('.fu')?.files?.length||row.querySelector('.fc')?.files?.length);if(chosen&&!store.photos?.[key])missingPhotoPayload.push('Rit '+(i+1)+' '+key);});});if(missingPhotoPayload.length)throw new Error('Foto belum masuk payload: '+missingPhotoPayload.join(', '));if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Transaksi diterima, menunggu worker memproses foto dan data';submitBtn.textContent='Mengirim Data...';const x=await submitWithRecovery_(payload());if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Memeriksa PDF...';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Mengambil status dan link PDF yang sudah tersimpan di Sheet Area...';try{const existing=await api('status',{jobId:x.jobId});if(existing&&String(existing.status||'').toUpperCase()==='DONE'&&existing.pdfUrl){const url=downloadUrl(existing.pdfUrl);status.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return;}if(existing&&String(existing.status||'').toUpperCase().startsWith('ERROR')){status.textContent='PDF gagal diproses: '+(existing.message||existing.status);return;}status.textContent='PDF belum tersedia. Memantau status file yang sama di Sheet Area...';poll(x.jobId);}catch(err){status.textContent='Belum bisa membaca status PDF. Mencoba memeriksa ulang data yang sama...';poll(x.jobId);}};}catch(x){id('overlay').classList.add('hidden');if(x&&x.submitUncertain){submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Memeriksa Status Submit';toast(x.message||'Status submit belum pasti. Jangan kirim ulang.');}else{submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';toast(x.message||'Gagal mengirim data.')}}};
 
