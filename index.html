@@ -38,6 +38,9 @@
   const vendorInput=document.getElementById('vendor');
   const vendorAdhocSelect=document.getElementById('vendorAdhocSelect');
 
+  let syncingFromSelect=false;
+  let lastAdhocChecked=false;
+
   function formatHhMm(raw){
     const digits=String(raw||'').replace(/\D/g,'').slice(0,4);
     if(digits.length<=2)return digits;
@@ -74,72 +77,101 @@
     });
   }
 
-  function syncAdhocControls(){
-    const isAdhoc=Boolean(adhocChoice&&adhocChoice.checked)||String(crewEl&&crewEl.value||'').trim().toUpperCase().includes('ADHOC');
+  function isAdhocActive(){
+    const checked=Boolean(adhocChoice&&adhocChoice.checked);
+    const crewVal=String(crewEl&&crewEl.value||'').trim().toUpperCase();
+    return checked||crewVal.includes('ADHOC');
+  }
+
+  function applyAdhocVisibility(){
+    if(syncingFromSelect)return;
+    const active=isAdhocActive();
+
     if(unitAdhocSelect&&unitInput){
-      unitAdhocSelect.classList.toggle('hidden',!isAdhoc);
-      unitInput.classList.toggle('hidden',isAdhoc);
-      if(isAdhoc&&!unitAdhocSelect.value&&unitInput.value){
+      unitAdhocSelect.classList.toggle('hidden',!active);
+      unitInput.classList.toggle('hidden',active);
+      if(active&&!unitAdhocSelect.value&&unitInput.value){
         const match=[...unitAdhocSelect.options].find(o=>o.value.toLowerCase()===unitInput.value.trim().toLowerCase());
         if(match)unitAdhocSelect.value=match.value;
       }
     }
+
     if(vendorAdhocSelect&&vendorInput){
-      vendorAdhocSelect.classList.toggle('hidden',!isAdhoc);
-      vendorInput.classList.toggle('hidden',isAdhoc);
-      if(isAdhoc&&!vendorAdhocSelect.value&&vendorInput.value){
+      vendorAdhocSelect.classList.toggle('hidden',!active);
+      vendorInput.classList.toggle('hidden',active);
+      if(active&&!vendorAdhocSelect.value&&vendorInput.value){
         const matchV=[...vendorAdhocSelect.options].find(o=>o.value.toLowerCase()===vendorInput.value.trim().toLowerCase());
         if(matchV)vendorAdhocSelect.value=matchV.value;
       }
     }
+
     if(storeSectionHeading&&storeSectionDesc){
-      if(adhocChoice&&adhocChoice.checked){
-        storeSectionHeading.textContent='Input Data Kiriman Toko (ADHOC)';
-        storeSectionDesc.textContent='Tambahkan data toko ADHOC dan biaya yang dikeluarkan.';
-      }else{
-        storeSectionHeading.textContent='Input Data Kiriman Toko';
-        storeSectionDesc.textContent='Tambahkan data toko dan biaya yang dikeluarkan.';
-      }
+      const isAdhocChecked=Boolean(adhocChoice&&adhocChoice.checked);
+      storeSectionHeading.textContent=isAdhocChecked?'Input Data Kiriman Toko (ADHOC)':'Input Data Kiriman Toko';
+      storeSectionDesc.textContent=isAdhocChecked
+        ?'Tambahkan data toko ADHOC dan biaya yang dikeluarkan.'
+        :'Tambahkan data toko dan biaya yang dikeluarkan.';
     }
   }
 
-  function syncAdhocToRegularStoreSection(){
+  function handleAdhocCheckboxChange(){
     const isAdhocChecked=Boolean(adhocChoice&&adhocChoice.checked);
-    const isStoreChecked=Boolean(storeChoice&&storeChoice.checked);
-    if(isAdhocChecked&&storeChoice&&!storeChoice.checked){
+    if(isAdhocChecked&&!lastAdhocChecked&&storeChoice&&!storeChoice.checked){
       storeChoice.checked=true;
       storeChoice.dispatchEvent(new Event('change',{bubbles:true}));
     }
-    if(storeSection){
-      storeSection.classList.toggle('hidden',!(isAdhocChecked||isStoreChecked));
+    lastAdhocChecked=isAdhocChecked;
+
+    if(storeSection&&(isAdhocChecked||(storeChoice&&storeChoice.checked))){
+      storeSection.classList.remove('hidden');
+      if(storesWrap&&storesWrap.children.length===0&&addStoreBtn){
+        setTimeout(()=>addStoreBtn.click(),0);
+      }
     }
-    if((isAdhocChecked||isStoreChecked)&&storesWrap&&storesWrap.children.length===0&&addStoreBtn){
-      addStoreBtn.click();
-    }
-    syncAdhocControls();
+    applyAdhocVisibility();
   }
 
-  if(crewEl)crewEl.addEventListener('input',syncAdhocControls);
-  if(adhocChoice)adhocChoice.addEventListener('change',syncAdhocToRegularStoreSection);
-  if(storeChoice)storeChoice.addEventListener('change',syncAdhocControls);
+  document.addEventListener('input',applyAdhocVisibility,true);
+  document.addEventListener('change',function(e){
+    if(e.target===adhocChoice){
+      handleAdhocCheckboxChange();
+    }else{
+      applyAdhocVisibility();
+    }
+  },true);
+
   if(unitAdhocSelect&&unitInput){
     unitAdhocSelect.addEventListener('change',function(){
+      syncingFromSelect=true;
       unitInput.value=this.value;
       unitInput.dispatchEvent(new Event('input',{bubbles:true}));
       unitInput.dispatchEvent(new Event('change',{bubbles:true}));
-    });
-  }
-  if(vendorAdhocSelect&&vendorInput){
-    vendorAdhocSelect.addEventListener('change',function(){
-      vendorInput.value=this.value;
-      vendorInput.dispatchEvent(new Event('input',{bubbles:true}));
-      vendorInput.dispatchEvent(new Event('change',{bubbles:true}));
+      syncingFromSelect=false;
+      applyAdhocVisibility();
     });
   }
 
+  if(vendorAdhocSelect&&vendorInput){
+    vendorAdhocSelect.addEventListener('change',function(){
+      syncingFromSelect=true;
+      vendorInput.value=this.value;
+      vendorInput.dispatchEvent(new Event('input',{bubbles:true}));
+      vendorInput.dispatchEvent(new Event('change',{bubbles:true}));
+      syncingFromSelect=false;
+      applyAdhocVisibility();
+    });
+  }
+
+  const observer=new MutationObserver(()=>applyAdhocVisibility());
+  [unitInput,unitAdhocSelect,vendorInput,vendorAdhocSelect,adhocChoice,storeSection].forEach((el)=>{
+    if(el)observer.observe(el,{attributes:true,attributeFilter:['class','readonly','disabled','value']});
+  });
+
   window.addEventListener('DOMContentLoaded',()=>{
-    syncAdhocControls();
-    syncAdhocToRegularStoreSection();
+    lastAdhocChecked=Boolean(adhocChoice&&adhocChoice.checked);
+    applyAdhocVisibility();
+    setTimeout(applyAdhocVisibility,300);
+    setTimeout(applyAdhocVisibility,1000);
   });
 })();
 </script>
