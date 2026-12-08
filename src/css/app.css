@@ -567,3 +567,4 @@ body:has(#summaryScreen:not(.hidden)) .progress{position:sticky;top:0;z-index:49
 .adhocTable,#adhocTable{width:100%;min-width:680px;border-collapse:collapse;font-size:12px}
 .adhocTable th,#adhocTable th{background:#164a78;color:#fff;padding:8px 10px;text-align:left;white-space:nowrap}
 .adhocTable td,#adhocTable td{padding:8px 10px;border-bottom:1px solid #d5e0e8;white-space:nowrap}
+#timeIn{background:#ffffff!important;color:#102f4c!important;-webkit-text-fill-color:#102f4c!important;font-variant-numeric:tabular-nums}
