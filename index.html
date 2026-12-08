@@ -4,8 +4,6 @@
 .modeChoice[for="choiceAdhoc"] .modeIcon{background:#fde7b2}
 #unitAdhocSelect,#vendorAdhocSelect{display:block;width:100%;min-height:42px;padding:11px 12px;background:#fff!important;border:1.5px solid #1686f5!important;border-radius:13px;color:#102f4c!important;-webkit-text-fill-color:#102f4c!important;font-weight:800;position:relative;z-index:5}
 #unitAdhocSelect.hidden,#vendorAdhocSelect.hidden{display:none!important}
-.modal:not(.hidden){display:grid!important;place-items:center!important;z-index:9999!important}
-.modal.hidden{display:none!important}
 </style></head><body>
 <div id="boot" class="boot"><div class="spinner"></div><b>REPORT PENGIRIMAN</b></div><main id="app" class="app hidden"><header class="top"><div><small>DAILY CALLSHEET</small><strong>REPORT PENGIRIMAN</strong></div><div class="topRight"><button id="summaryBtn" class="summaryTopBtn" type="button">📊 SUMMARY</button><button id="adminLock" class="iconBtn" type="button">🔒</button><button id="adminFill" class="adminFill hidden" type="button">⚡ Autofill</button><span id="stepBadge" class="deviceClock" aria-label="Jam perangkat">--:--:--</span></div></header><div class="progress"><i id="progress"></i></div>
 <form id="form"><section class="screen active" data-step="1"><div class="title"><h1>Report Pengiriman</h1><p>Pengisian Data Pengiriman Hari ini</p></div><div class="card grid"><div class="compactTop"><div class="field"><label class="req">Tanggal</label><input id="date" type="date"></div></div><div class="field wide"><label class="req">Area</label><select id="area"><option value="">Pilih Area</option></select></div><div class="field"><label class="req">Crew ID</label><input id="crewId" list="crewList" placeholder="Ketik Crew ID atau ADHOC"><datalist id="crewList"></datalist></div><div class="field"><label class="req">Nama Driver</label><input id="driver" list="driverList"><datalist id="driverList"></datalist></div><div class="field"><label>Nama Helper</label><input id="helper"></div><div class="field"><label class="req">Nomor Polisi</label><input id="plate"></div><div class="field"><label>Tipe Unit</label><input id="unit" readonly><select id="unitAdhocSelect" class="hidden"><option value="">Pilih Tipe Unit</option><option value="GMAX">GMAX</option><option value="L300">L300</option><option value="CDE">CDE</option><option value="CDD">CDD</option><option value="CBU">CBU</option><option value="WB">WB</option></select></div><div class="field"><label>Vendor</label><input id="vendor" readonly><select id="vendorAdhocSelect" class="hidden"><option value="">Pilih Vendor ADHOC</option><option value="PT Cahya Bintang Logistik">PT Cahya Bintang Logistik</option><option value="PT Kembang Arum Utama">PT Kembang Arum Utama</option><option value="PT Solusindo Kencana Logistik">PT Solusindo Kencana Logistik</option><option value="ALP">ALP</option><option value="12 Logistics">12 Logistics</option></select></div><div class="field"><label class="req">Jam Masuk (Format HH:MM)</label><input id="timeIn" inputmode="numeric" maxlength="5" pattern="^([01]\d|2[0-3]):[0-5]\d$" placeholder="HH:MM"><small class="fieldHint">Format 24 jam HH:MM, contoh: 08:00 atau 09:30.</small></div><div class="field"><label class="req">Jam Pulang (Format 24 Jam)</label><input id="timeOut" inputmode="numeric" maxlength="5" placeholder="HH:MM (00:00–24:00)"><small class="fieldHint">Contoh: 17:00, 22:30, 02:00 (pulang dini hari), atau 24:00 (tepat tengah malam).</small></div><div class="field"><label class="req">KM Awal</label><input id="kmStart" inputmode="numeric" placeholder="Contoh 120500"></div><div class="field"><label class="req">KM Akhir</label><input id="kmEnd" inputmode="numeric" placeholder="Harus lebih besar"></div><div class="field evidenceField"><label class="req">Odometer KM Awal</label><button class="photoBtn singleUpload odoUpload" data-odo="start" type="button">⬆ Upload Foto Odometer</button><input id="odoStartUpload" class="fileHidden" type="file" accept="image/*"><img id="odoStartPreview" class="preview hidden"></div><div class="field evidenceField"><label class="req">Odometer KM Akhir</label><button class="photoBtn singleUpload odoUpload" data-odo="end" type="button">⬆ Upload Foto Odometer</button><input id="odoEndUpload" class="fileHidden" type="file" accept="image/*"><img id="odoEndPreview" class="preview hidden"></div></div>
@@ -22,7 +20,6 @@
 <div id="storeSection" class="modeSection hidden"><div class="modeSectionTitle"><h2 id="storeSectionHeading">Input Data Kiriman Toko</h2><p id="storeSectionDesc">Tambahkan data toko dan biaya yang dikeluarkan.</p></div><div id="stores"></div><button id="addStore" class="major3d" type="button">＋ Tambah Toko</button></div>
 <div id="mutationSection" class="modeSection hidden"><div class="modeSectionTitle"><h2>Status Mutasi</h2><p>Isi No. Job Order, rute perpindahan unit, dan toll mutasi.</p></div><input id="mutation" type="checkbox" class="hidden" disabled><div id="mutationRows" class="hidden"></div></div>
 <div id="sfpSection" class="modeSection hidden"><div class="modeSectionTitle"><h2>Daftar Toko Delivery SFP</h2><p>Isi No. Job Order, Nama Toko, dan Area Toko. Tambahkan baris jika lebih dari satu toko.</p></div><div id="sfpRows" class="sfpRows"></div><button id="addSfpStore" class="major3d" type="button">＋ Tambah Toko</button></div>
-<div id="adhocSection" class="hidden"><div id="adhocRows" class="hidden"></div><button id="addAdhocStore" type="button" class="hidden"></button></div>
 <div id="standbySection" class="modeSection hidden"><div class="modeSectionTitle"><h2>Standby</h2><p>Isi No. Job Order jika tersedia, lalu lanjutkan.</p></div><div class="field jobOrderField"><label>No. Job Order <small>(Opsional)</small></label><div class="joInputWrap"><b>JO-</b><input id="standbyJobOrder" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order"></div></div></div>
 <div id="overtimeReasonWrap" class="overtimeReasonCard hidden"><div class="field"><label class="req">Reason Overtime</label><select id="overtimeReason"><option value="">Pilih Reason Overtime</option></select><small>Wajib dipilih karena durasi kerja menghasilkan Overtime.</small></div></div>
 </section>
@@ -41,16 +38,6 @@
     'ALP',
     '12 Logistics'
   ];
-
-  // Fallback jika app.js gagal/terlambat melepas layar boot
-  setTimeout(function(){
-    const boot = document.getElementById('boot');
-    const app = document.getElementById('app');
-    if (app && app.classList.contains('hidden')) {
-      if (boot) boot.classList.add('hidden');
-      app.classList.remove('hidden');
-    }
-  }, 2500);
 
   function ensureAdhocSelects(){
     const unitInput = document.getElementById('unit');
@@ -186,49 +173,7 @@
     enforceAdhocUi();
   }
 
-  function openModalEl(modalId, focusId){
-    const modal = document.getElementById(modalId);
-    if (!modal) return;
-    modal.classList.remove('hidden');
-    modal.style.display = 'grid';
-    if (focusId) {
-      const inp = document.getElementById(focusId);
-      if (inp) setTimeout(() => inp.focus(), 50);
-    }
-  }
-
-  function closeModalEl(modalId){
-    const modal = document.getElementById(modalId);
-    if (!modal) return;
-    modal.classList.add('hidden');
-    modal.style.display = 'none';
-  }
-
-  document.addEventListener('click', function(e){
-    if (e.target.closest('#adminLock')) {
-      openModalEl('adminModal', 'adminPin');
-      return;
-    }
-    if (e.target.closest('#modalX, #modalCancel') || e.target === document.getElementById('adminModal')) {
-      closeModalEl('adminModal');
-      return;
-    }
-    if (e.target.closest('#summaryPinX, #summaryPinCancel') || e.target === document.getElementById('summaryPinModal')) {
-      closeModalEl('summaryPinModal');
-      return;
-    }
-    if (e.target.closest('#pinEye')) {
-      const p = document.getElementById('adminPin');
-      if (p) p.type = p.type === 'password' ? 'text' : 'password';
-      return;
-    }
-    if (e.target.closest('#summaryPinEye')) {
-      const sp = document.getElementById('summaryPin');
-      if (sp) sp.type = sp.type === 'password' ? 'text' : 'password';
-      return;
-    }
-  }, true);
-
+  // Format Jam Masuk HH:MM
   document.addEventListener('input', function(e){
     if (e.target && e.target.id === 'timeIn') {
       const el = e.target;
@@ -247,6 +192,7 @@
     }
   }, true);
 
+  // Jaga terus dari re-render app.js
   const rootObserver = new MutationObserver(() => enforceAdhocUi());
   rootObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
 
