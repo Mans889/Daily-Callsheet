@@ -32,6 +32,10 @@
   const unitAdhocSelect=document.getElementById('unitAdhocSelect');
   const vendorInput=document.getElementById('vendor');
   const vendorAdhocSelect=document.getElementById('vendorAdhocSelect');
+  const adhocSection=document.getElementById('adhocSection');
+  const adhocRows=document.getElementById('adhocRows');
+  const addAdhocStoreBtn=document.getElementById('addAdhocStore');
+  const areaSelect=document.getElementById('area');
 
   function formatHhMm(raw){
     const digits=String(raw||'').replace(/\D/g,'').slice(0,4);
@@ -93,7 +97,135 @@
       unitInput.dispatchEvent(new Event('change',{bubbles:true}));
     });
   }
-  window.addEventListener('DOMContentLoaded',syncAdhocControls);
+
+  function buildAreaOptions(){
+    if(!areaSelect||!areaSelect.options.length){
+      return '<option value="">Pilih Area Toko</option>';
+    }
+    return Array.from(areaSelect.options)
+      .filter((opt)=>opt.value!=='')
+      .map((opt)=>`<option value="${opt.value}">${opt.textContent}</option>`)
+      .join('');
+  }
+
+  function refreshAdhocRowHeaders(){
+    if(!adhocRows)return;
+    const cards=adhocRows.querySelectorAll('.sfpEntryCard[data-adhoc-row]');
+    cards.forEach((card,idx)=>{
+      const num=idx+1;
+      card.dataset.adhocIndex=String(num);
+      const titleEl=card.querySelector('.sfpEntryHead b');
+      if(titleEl)titleEl.textContent=`Toko ADHOC #${num}`;
+      const removeBtn=card.querySelector('.adhocRemoveBtn');
+      if(removeBtn){
+        removeBtn.classList.toggle('hidden',cards.length===1);
+      }
+    });
+  }
+
+  function createAdhocStoreCard(prefill={}){
+    if(!adhocRows)return null;
+    const index=adhocRows.querySelectorAll('.sfpEntryCard[data-adhoc-row]').length+1;
+    const card=document.createElement('div');
+    card.className='sfpEntryCard';
+    card.setAttribute('data-adhoc-row','true');
+    card.dataset.adhocIndex=String(index);
+
+    card.innerHTML=`
+      <div class="sfpEntryHead">
+        <b>Toko ADHOC #${index}</b>
+        <button type="button" class="removeBtn adhocRemoveBtn" aria-label="Hapus baris toko ADHOC">×</button>
+      </div>
+      <div class="field jobOrderField">
+        <label>No. Job Order</label>
+        <div class="joInputWrap">
+          <b>JO-</b>
+          <input type="text" class="adhocJoInput" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order" value="${prefill.jo||''}">
+        </div>
+      </div>
+      <div class="field">
+        <label class="req">Nama Toko</label>
+        <input type="text" class="adhocStoreName" placeholder="Masukkan Nama Toko" value="${prefill.storeName||''}">
+      </div>
+      <div class="field">
+        <label class="req">Area Toko</label>
+        <select class="adhocStoreArea">
+          <option value="">Pilih Area Toko</option>
+          ${buildAreaOptions()}
+        </select>
+      </div>
+    `;
+
+    const areaField=card.querySelector('.adhocStoreArea');
+    if(areaField){
+      areaField.value=prefill.storeArea||(areaSelect?areaSelect.value:'')||'';
+    }
+
+    const removeBtn=card.querySelector('.adhocRemoveBtn');
+    if(removeBtn){
+      removeBtn.addEventListener('click',()=>{
+        card.remove();
+        refreshAdhocRowHeaders();
+      });
+    }
+
+    adhocRows.appendChild(card);
+    refreshAdhocRowHeaders();
+    return card;
+  }
+
+  function ensureAdhocSectionReady(){
+    const isChecked=Boolean(adhocChoice&&adhocChoice.checked);
+    if(adhocSection){
+      adhocSection.classList.toggle('hidden',!isChecked);
+    }
+    if(isChecked&&adhocRows&&adhocRows.querySelectorAll('.sfpEntryCard[data-adhoc-row]').length===0){
+      createAdhocStoreCard();
+    }
+  }
+
+  if(addAdhocStoreBtn){
+    addAdhocStoreBtn.addEventListener('click',(e)=>{
+      e.preventDefault();
+      if(adhocSection)adhocSection.classList.remove('hidden');
+      createAdhocStoreCard();
+    });
+  }
+
+  if(adhocChoice){
+    adhocChoice.addEventListener('change',ensureAdhocSectionReady);
+  }
+
+  if(areaSelect&&adhocRows){
+    areaSelect.addEventListener('change',()=>{
+      const currentOptions=buildAreaOptions();
+      adhocRows.querySelectorAll('.adhocStoreArea').forEach((sel)=>{
+        const prevVal=sel.value;
+        sel.innerHTML=`<option value="">Pilih Area Toko</option>${currentOptions}`;
+        if(prevVal)sel.value=prevVal;
+      });
+    });
+  }
+
+  window.getAdhocStoresData=function(){
+    if(!adhocRows)return[];
+    return Array.from(adhocRows.querySelectorAll('.sfpEntryCard[data-adhoc-row]')).map((card,idx)=>{
+      const joRaw=(card.querySelector('.adhocJoInput')?.value||'').trim();
+      const storeName=(card.querySelector('.adhocStoreName')?.value||'').trim();
+      const storeArea=(card.querySelector('.adhocStoreArea')?.value||'').trim();
+      return{
+        index:idx+1,
+        jobOrder:joRaw?`JO-${joRaw.replace(/^JO-/i,'')}`:'',
+        storeName,
+        storeArea
+      };
+    });
+  };
+
+  window.addEventListener('DOMContentLoaded',()=>{
+    syncAdhocControls();
+    ensureAdhocSectionReady();
+  });
 })();
 </script>
 </body></html>
