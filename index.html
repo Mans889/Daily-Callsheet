@@ -22,6 +22,7 @@
 <div id="storeSection" class="modeSection hidden"><div class="modeSectionTitle"><h2 id="storeSectionHeading">Input Data Kiriman Toko</h2><p id="storeSectionDesc">Tambahkan data toko dan biaya yang dikeluarkan.</p></div><div id="stores"></div><button id="addStore" class="major3d" type="button">＋ Tambah Toko</button></div>
 <div id="mutationSection" class="modeSection hidden"><div class="modeSectionTitle"><h2>Status Mutasi</h2><p>Isi No. Job Order, rute perpindahan unit, dan toll mutasi.</p></div><input id="mutation" type="checkbox" class="hidden" disabled><div id="mutationRows" class="hidden"></div></div>
 <div id="sfpSection" class="modeSection hidden"><div class="modeSectionTitle"><h2>Daftar Toko Delivery SFP</h2><p>Isi No. Job Order, Nama Toko, dan Area Toko. Tambahkan baris jika lebih dari satu toko.</p></div><div id="sfpRows" class="sfpRows"></div><button id="addSfpStore" class="major3d" type="button">＋ Tambah Toko</button></div>
+<div id="adhocSection" class="hidden"><div id="adhocRows" class="hidden"></div><button id="addAdhocStore" type="button" class="hidden"></button></div>
 <div id="standbySection" class="modeSection hidden"><div class="modeSectionTitle"><h2>Standby</h2><p>Isi No. Job Order jika tersedia, lalu lanjutkan.</p></div><div class="field jobOrderField"><label>No. Job Order <small>(Opsional)</small></label><div class="joInputWrap"><b>JO-</b><input id="standbyJobOrder" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order"></div></div></div>
 <div id="overtimeReasonWrap" class="overtimeReasonCard hidden"><div class="field"><label class="req">Reason Overtime</label><select id="overtimeReason"><option value="">Pilih Reason Overtime</option></select><small>Wajib dipilih karena durasi kerja menghasilkan Overtime.</small></div></div>
 </section>
@@ -40,6 +41,16 @@
     'ALP',
     '12 Logistics'
   ];
+
+  // Fallback jika app.js gagal/terlambat melepas layar boot
+  setTimeout(function(){
+    const boot = document.getElementById('boot');
+    const app = document.getElementById('app');
+    if (app && app.classList.contains('hidden')) {
+      if (boot) boot.classList.add('hidden');
+      app.classList.remove('hidden');
+    }
+  }, 2500);
 
   function ensureAdhocSelects(){
     const unitInput = document.getElementById('unit');
