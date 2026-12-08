@@ -35,7 +35,7 @@
 
 /* Custom Realtime Search Dropdown (Crew, Driver & Store - Android Friendly) */
 .storeLookupField,.crewLookupField{position:relative;z-index:2}
-.storeSuggestList,.crewSuggestList{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:220px;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#ffffff!important;border:1.5px solid #5e8fb3;border-radius:13px;box-shadow:0 14px 30px rgba(9,35,59,.30);z-index:80;padding:4px}
+.storeSuggestList,.crewSuggestList{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:220px;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#ffffff!important;border:1.5px solid #5e8fb3;border-radius:13px;box-shadow:0 14px 30px rgba(9,35,59,.30);z-index:99999!important;padding:4px}
 .storeSuggestItem{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;padding:9px 10px;border:0;border-bottom:1px solid #e6eff6;border-radius:9px;background:#ffffff!important;color:#102f4c!important;cursor:pointer}
 .storeSuggestItem:last-child{border-bottom:0}
 .storeSuggestItem:hover,.storeSuggestItem:active{background:#dceeff!important;transform:none!important;box-shadow:none!important;color:#09447a!important}
@@ -230,7 +230,7 @@
 .storeCard:focus-within{z-index:35}
 .storeLookupField{position:relative;z-index:3;min-width:0}
 .storeLookupField:focus-within{z-index:120}
-.storeSuggestList{z-index:9999!important;max-height:min(260px,42vh)!important;overscroll-behavior:contain;isolation:isolate}
+.storeSuggestList{z-index:99999!important;max-height:min(260px,42vh)!important;overscroll-behavior:contain;isolation:isolate}
 .storeSuggestList:not(.hidden){display:block!important}
 .storeSuggestItem{position:relative;z-index:1;min-height:40px;touch-action:manipulation}
 .storeLookupField input{position:relative;z-index:2}
@@ -558,3 +558,12 @@ body:has(#summaryScreen:not(.hidden)) .progress{position:sticky;top:0;z-index:49
 .mutationStoreItem .field input{width:100%;min-width:0;text-transform:uppercase}
 .mutationStoreItem .removeBtn{min-width:36px;height:40px}
 @media(max-width:700px){.mutationStoreItem{grid-template-columns:1fr!important;gap:7px!important}.mutationStoreItem .removeBtn{width:100%;height:34px}}
+
+/* ADHOC, Lock & Dropdown Front Layer */
+.is-locked,[data-adhoc-lock="true"].is-locked,[data-adhoc-lock="true"] input:read-only,[data-adhoc-lock="true"] input:disabled,[data-adhoc-lock="true"] select:disabled,[data-adhoc-lock="true"] textarea:read-only,[data-adhoc-lock="true"] textarea:disabled{background:#e2e8f0!important;-webkit-text-fill-color:#475569!important;color:#475569!important;border-color:#cbd5e1!important;cursor:not-allowed!important;opacity:.85}
+#summaryDateCustomMenu{z-index:99999!important}
+#adhocSection{margin:16px 0;padding:14px;border:1px solid #c3d2dd;border-radius:18px;background:#ffffffa8}
+.adhocTableWrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:10px}
+.adhocTable,#adhocTable{width:100%;min-width:680px;border-collapse:collapse;font-size:12px}
+.adhocTable th,#adhocTable th{background:#164a78;color:#fff;padding:8px 10px;text-align:left;white-space:nowrap}
+.adhocTable td,#adhocTable td{padding:8px 10px;border-bottom:1px solid #d5e0e8;white-space:nowrap}
