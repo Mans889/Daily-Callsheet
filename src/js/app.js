@@ -51,6 +51,8 @@ const SFP_ALLOWED_AREAS=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta 
 
 
 const CREW_ID_ADHOC_LABEL='Crew ID - ADHOC';
+const STORE_ID_ADHOC_LABEL='ID Toko - ADHOC';
+const isAdhocStoreText_=v=>{const s=String(v||'').trim().toUpperCase();return s==='ID ADHOC'||s==='ADHOC'||s===STORE_ID_ADHOC_LABEL.toUpperCase()||s.includes('ADHOC')};
 
 const ADHOC_UNITS=['GMAX','L300','CDE','CDD','CBU','WB'];
 
@@ -396,52 +398,55 @@ function enforceStrictRegularCrew_(){
 
 
 
-function enforceStrictRegularStore_(b){
+function activateAdhocStoreCard_(b){
+  if(!b)return;
+  b._isAdhocStore=true;
+  const sidEl=b.querySelector('.sid');
+  const snameEl=b.querySelector('.sname');
+  if(sidEl)sidEl.value=STORE_ID_ADHOC_LABEL;
+  if(snameEl&&isAdhocStoreText_(snameEl.value))snameEl.value='';
+  resetStorePricing_(b);
+  const tkbmLimitText=b.querySelector('[data-cost=tkbm] .tkbmLimitText');
+  if(tkbmLimitText)tkbmLimitText.textContent='Mode ID ADHOC · Input nama toko & biaya manual';
+  const parkingLimitText=b.querySelector('[data-cost=parking] .parkingLimitText');
+  if(parkingLimitText)parkingLimitText.textContent='Mode ID ADHOC · Input manual';
+}
 
-  if(!b||!isStrictRegularListActive_())return;
-
+function enforceStrictStoreCard_(b){
+  if(!b)return;
   const sidEl=b.querySelector('.sid'),snameEl=b.querySelector('.sname');
-
   if(!sidEl||!snameEl)return;
-
-  const sVal=String(sidEl.value||'').trim().toLowerCase();
-
-  const nVal=String(snameEl.value||'').trim().toLowerCase();
-
-  if(!sVal&&!nVal)return;
-
-  const list=areaStores();
-
-  const matched=list.find(x=>
-
-    (sVal&&String(x.id||'').trim().toLowerCase()===sVal)||
-
-    (nVal&&String(x.name||'').trim().toLowerCase()===nVal)
-
-  );
-
-  if(matched){
-
-    sidEl.value=matched.id;
-
-    snameEl.value=matched.name;
-
-    if(!b._store||String(b._store.id||'').toLowerCase()!==String(matched.id||'').toLowerCase()){
-
-      applyStorePricing(b,matched);
-
-    }
-
-  }else{
-
-    sidEl.value='';
-
-    snameEl.value='';
-
-    resetStorePricing_(b);
-
+  const sVal=String(sidEl.value||'').trim();
+  const nVal=String(snameEl.value||'').trim();
+  if(!sVal&&!nVal){
+    b._isAdhocStore=false;
+    return;
   }
-
+  if(b._isAdhocStore||isAdhocStoreText_(sVal)){
+    b._isAdhocStore=true;
+    if(sidEl.value!==STORE_ID_ADHOC_LABEL)sidEl.value=STORE_ID_ADHOC_LABEL;
+    return;
+  }
+  const sLower=sVal.toLowerCase();
+  const nLower=nVal.toLowerCase();
+  const list=areaStores();
+  const matched=list.find(x=>
+    (sLower&&String(x.id||'').trim().toLowerCase()===sLower)||
+    (nLower&&String(x.name||'').trim().toLowerCase()===nLower)
+  );
+  if(matched){
+    b._isAdhocStore=false;
+    sidEl.value=matched.id;
+    snameEl.value=matched.name;
+    if(!b._store||String(b._store.id||'').toLowerCase()!==String(matched.id||'').toLowerCase()){
+      applyStorePricing(b,matched);
+    }
+  }else{
+    b._isAdhocStore=false;
+    sidEl.value='';
+    snameEl.value='';
+    resetStorePricing_(b);
+  }
 }
 
 
@@ -1270,7 +1275,7 @@ function storeCard(){
 
   box._photos={};
 
-  box.innerHTML=`<div class="storeHead"><b>Toko ${i+1}</b>${i?'<button class="removeBtn" type="button">×</button>':''}</div><div class="storeMeta"><span class="metaChip ritChip">Rit ${ritIndex+1}</span></div><div class="grid"><div class="field jobOrderField"><label>No. Job Order <small>(Opsional)</small></label><div class="joInputWrap"><b>JO-</b><input class="storeJobOrder" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order"></div></div><div class="field storeLookupField"><label class="req">ID Toko</label><input class="sid" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="Cari / ketik ID Toko..."><div class="storeSuggestList hidden" data-for="id"></div></div><div class="field storeLookupField"><label class="req">Nama Toko</label><input class="sname" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Cari / ketik Nama Toko..."><div class="storeSuggestList hidden" data-for="name"></div></div></div><div class="costGrid">${COSTS.map(([k,l])=>`<div class="costBox" data-cost="${k}"><label>${l}</label>${k==='tkbm'?'<div class="manualTkbm"><div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div><div class="tkbmLimitText"></div></div><div class="boxTkbm hidden"><div class="boxQtyWrap"><input class="boxQty" inputmode="numeric" value=""><div class="boxQtyCaption">Total Box</div></div><div><div class="money"><b>Rp</b><input class="boxTkbmValue tkbmReadonly" readonly value="0"></div><div class="boxRate"></div></div></div>':'<div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div>'}${k==='parking'?'<div class="parkingLimitText"></div>':''}<div class="dual"><button class="photoBtn upload" type="button">Upload</button><button class="photoBtn camera" type="button">Camera</button></div><input class="fileHidden fu" type="file" accept="image/*"><input class="fileHidden fc" type="file" accept="image/*" capture="environment"><img class="preview hidden"></div>`).join('')}</div>`;
+  box.innerHTML=`<div class="storeHead"><b>Toko ${i+1}</b>${i?'<button class="removeBtn" type="button">×</button>':''}</div><div class="storeMeta"><span class="metaChip ritChip">Rit ${ritIndex+1}</span></div><div class="grid"><div class="field jobOrderField"><label>No. Job Order <small>(Opsional)</small></label><div class="joInputWrap"><b>JO-</b><input class="storeJobOrder" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order"></div></div><div class="field storeLookupField"><label class="req">ID Toko</label><input class="sid" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="Cari ID Toko atau ID ADHOC..."><div class="storeSuggestList hidden" data-for="id"></div></div><div class="field storeLookupField"><label class="req">Nama Toko</label><input class="sname" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Cari / ketik Nama Toko..."><div class="storeSuggestList hidden" data-for="name"></div></div></div><div class="costGrid">${COSTS.map(([k,l])=>`<div class="costBox" data-cost="${k}"><label>${l}</label>${k==='tkbm'?'<div class="manualTkbm"><div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div><div class="tkbmLimitText"></div></div><div class="boxTkbm hidden"><div class="boxQtyWrap"><input class="boxQty" inputmode="numeric" value=""><div class="boxQtyCaption">Total Box</div></div><div><div class="money"><b>Rp</b><input class="boxTkbmValue tkbmReadonly" readonly value="0"></div><div class="boxRate"></div></div></div>':'<div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div>'}${k==='parking'?'<div class="parkingLimitText"></div>':''}<div class="dual"><button class="photoBtn upload" type="button">Upload</button><button class="photoBtn camera" type="button">Camera</button></div><input class="fileHidden fu" type="file" accept="image/*"><input class="fileHidden fc" type="file" accept="image/*" capture="environment"><img class="preview hidden"></div>`).join('')}</div>`;
 
   id('stores').append(box);
 
@@ -1337,187 +1342,121 @@ function resetStorePricing_(b){
 
 
 function renderStoreSuggest_(b,sourceKey,queryText){
-
   const listEl=b.querySelector(`.storeSuggestList[data-for="${sourceKey}"]`);
-
   if(!listEl)return;
-
-  const stores=areaStores();
-
+  const adhocStoreOption={id:STORE_ID_ADHOC_LABEL,name:'Ketik Nama Toko Manual (ADHOC)',isAdhocStoreOption:true};
+  const baseStores=(sourceKey==='id'||isAdhocChecked()||state.isCrewIdAdhoc)?[adhocStoreOption,...areaStores()]:areaStores();
   const q=String(queryText||'').trim().toLowerCase();
-
   const matches=q
-
-    ?stores.filter(s=>String(s.id||'').toLowerCase().includes(q)||String(s.name||'').toLowerCase().includes(q))
-
-    :stores;
-
+    ?baseStores.filter(s=>String(s.id||'').toLowerCase().includes(q)||String(s.name||'').toLowerCase().includes(q))
+    :baseStores;
   const limited=matches.slice(0,40);
-
   if(!limited.length){
-
-    listEl.innerHTML=`<div class="storeSuggestEmpty">Toko tidak ditemukan (${stores.length} data master)</div>`;
-
+    listEl.innerHTML=`<div class="storeSuggestEmpty">Toko tidak ditemukan (${areaStores().length} data master)</div>`;
     bringDropdownToFront_(listEl);
-
     listEl.classList.remove('hidden');
-
     return;
-
   }
-
   listEl.innerHTML=limited.map((s,idx)=>`<button type="button" class="storeSuggestItem" data-idx="${idx}"><span class="ssId">${esc(s.id)}</span><span class="ssName">${esc(s.name)}</span></button>`).join('');
-
   listEl._items=limited;
-
   listEl.querySelectorAll('.storeSuggestItem').forEach(btn=>{
-
     const pick=ev=>{
-
       ev.preventDefault();
-
       ev.stopPropagation();
-
       const chosen=listEl._items?.[Number(btn.dataset.idx)];
-
       if(!chosen)return;
-
+      if(chosen.isAdhocStoreOption||isAdhocStoreText_(chosen.id)){
+        activateAdhocStoreCard_(b);
+        hideAllLookupSuggests_();
+        b.querySelector('.sname')?.focus();
+        return;
+      }
+      b._isAdhocStore=false;
       b.querySelector('.sid').value=chosen.id;
-
       b.querySelector('.sname').value=chosen.name;
-
       applyStorePricing(b,chosen);
-
       hideAllLookupSuggests_();
-
     };
-
     btn.addEventListener('pointerdown',pick);
-
     btn.addEventListener('click',pick);
-
   });
-
   bringDropdownToFront_(listEl);
-
   listEl.classList.remove('hidden');
-
 }
 
 
 
 function wireStore(b){
-
   b.querySelector('.removeBtn')?.addEventListener('click',()=>{b.remove();$$('.storeCard').forEach((x,i)=>x.querySelector('.storeHead b').textContent='Toko '+(i+1));syncRitase()});
-
   const sidEl=b.querySelector('.sid');
-
   const snameEl=b.querySelector('.sname');
-
   const syncRealtime=(sourceKey,rawVal,forceFill=false,showSuggest=true)=>{
-
     const val=String(rawVal||'').trim();
-
-    if(!val){
-
-      const otherEl=sourceKey==='id'?snameEl:sidEl;
-
-      if(otherEl&&!otherEl.value.trim())resetStorePricing_(b);
-
-      if(showSuggest)renderStoreSuggest_(b,sourceKey,'');
-
-      return;
-
-    }
-
-    const lower=val.toLowerCase();
-
-    const list=areaStores();
-
-    const exact=list.find(x=>String(x[sourceKey]||'').trim().toLowerCase()===lower);
-
-    if(exact){
-
-      if(sourceKey==='id'&&snameEl.value!==exact.name)snameEl.value=exact.name;
-
-      if(sourceKey==='name'&&sidEl.value!==exact.id)sidEl.value=exact.id;
-
-      if(!b._store||String(b._store.id||'').toLowerCase()!==String(exact.id||'').toLowerCase()||forceFill){
-
-        applyStorePricing(b,exact);
-
-      }
-
+    if(sourceKey==='id'&&isAdhocStoreText_(val)){
+      activateAdhocStoreCard_(b);
       if(forceFill)hideAllLookupSuggests_();
-
-      else if(showSuggest)renderStoreSuggest_(b,sourceKey,val);
-
       return;
-
     }
-
-    if(forceFill){
-
-      const partial=list.find(x=>String(x[sourceKey]||'').trim().toLowerCase().includes(lower));
-
-      if(partial){
-
-        sidEl.value=partial.id;
-
-        snameEl.value=partial.name;
-
-        applyStorePricing(b,partial);
-
-      }else if(isStrictRegularListActive_()){
-
-        enforceStrictRegularStore_(b);
-
+    if(b._isAdhocStore&&sourceKey==='name'){
+      return;
+    }
+    if(!val){
+      if(sourceKey==='id')b._isAdhocStore=false;
+      const otherEl=sourceKey==='id'?snameEl:sidEl;
+      if(otherEl&&!otherEl.value.trim())resetStorePricing_(b);
+      if(showSuggest)renderStoreSuggest_(b,sourceKey,'');
+      return;
+    }
+    const lower=val.toLowerCase();
+    const list=areaStores();
+    const exact=list.find(x=>String(x[sourceKey]||'').trim().toLowerCase()===lower);
+    if(exact){
+      b._isAdhocStore=false;
+      if(sourceKey==='id'&&snameEl.value!==exact.name)snameEl.value=exact.name;
+      if(sourceKey==='name'&&sidEl.value!==exact.id)sidEl.value=exact.id;
+      if(!b._store||String(b._store.id||'').toLowerCase()!==String(exact.id||'').toLowerCase()||forceFill){
+        applyStorePricing(b,exact);
       }
-
-      hideAllLookupSuggests_();
-
+      if(forceFill)hideAllLookupSuggests_();
+      else if(showSuggest)renderStoreSuggest_(b,sourceKey,val);
       return;
-
     }
-
+    if(forceFill){
+      const partial=list.find(x=>String(x[sourceKey]||'').trim().toLowerCase().includes(lower));
+      if(partial){
+        b._isAdhocStore=false;
+        sidEl.value=partial.id;
+        snameEl.value=partial.name;
+        applyStorePricing(b,partial);
+      }else{
+        enforceStrictStoreCard_(b);
+      }
+      hideAllLookupSuggests_();
+      return;
+    }
     if(showSuggest)renderStoreSuggest_(b,sourceKey,val);
-
   };
-
   sidEl.addEventListener('focus',()=>{hideAllLookupSuggests_(b.querySelector('.storeSuggestList[data-for="id"]'));renderStoreSuggest_(b,'id',sidEl.value)});
-
   sidEl.addEventListener('input',e=>syncRealtime('id',e.target.value,false,true));
-
   sidEl.addEventListener('change',e=>syncRealtime('id',e.target.value,true,false));
-
   sidEl.addEventListener('blur',()=>setTimeout(()=>{
-
     b.querySelector('.storeSuggestList[data-for="id"]')?.classList.add('hidden');
-
-    if(isStrictRegularListActive_())enforceStrictRegularStore_(b);
-
+    enforceStrictStoreCard_(b);
   },180));
 
-
-
-  snameEl.addEventListener('focus',()=>{hideAllLookupSuggests_(b.querySelector('.storeSuggestList[data-for="name"]'));renderStoreSuggest_(b,'name',snameEl.value)});
-
+  snameEl.addEventListener('focus',()=>{
+    if(b._isAdhocStore)return;
+    hideAllLookupSuggests_(b.querySelector('.storeSuggestList[data-for="name"]'));
+    renderStoreSuggest_(b,'name',snameEl.value);
+  });
   snameEl.addEventListener('input',e=>syncRealtime('name',e.target.value,false,true));
-
   snameEl.addEventListener('change',e=>syncRealtime('name',e.target.value,true,false));
-
   snameEl.addEventListener('blur',()=>setTimeout(()=>{
-
     b.querySelector('.storeSuggestList[data-for="name"]')?.classList.add('hidden');
-
-    if(isStrictRegularListActive_())enforceStrictRegularStore_(b);
-
+    enforceStrictStoreCard_(b);
   },180));
-
-
 
   b.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost,up=row.querySelector('.fu'),cam=row.querySelector('.fc'),img=row.querySelector('.preview');row.querySelector('.cost').oninput=e=>e.target.value=rp(e.target.value);row.querySelector('.upload').onclick=()=>up.click();row.querySelector('.camera').onclick=()=>cam.click();up.onchange=()=>setPhoto(up.files[0],img,b,key);cam.onchange=()=>setPhoto(cam.files[0],img,b,key)})
-
 }
 
 
@@ -1876,9 +1815,9 @@ function validate2(){
 
     for(const b of boxes){
 
-      if(isStrictRegularListActive_())enforceStrictRegularStore_(b);
+      enforceStrictStoreCard_(b);
 
-      if(!b.querySelector('.sid').value||!b.querySelector('.sname').value)return toast('Lengkapi data toko.'),false;
+      if(!b.querySelector('.sid').value||!String(b.querySelector('.sname').value||'').trim())return toast(b._isAdhocStore?'Isi Nama Toko manual untuk ID Toko - ADHOC.':'Pilih ID Toko atau Nama Toko dari daftar dropdown.'),false;
 
       const boxQty=b.querySelector('.boxTkbm:not(.hidden) .boxQty');
 
@@ -2152,7 +2091,7 @@ function payload(){
 
     deliverySfp,
 
-    adhoc:wantAdhoc,
+    adhoc:wantAdhoc||state.isCrewIdAdhoc||storeCards.some(b=>!!b._isAdhocStore),
 
     sfpStores,
 
@@ -2198,7 +2137,7 @@ function payload(){
 
         totalBox:num(b.querySelector('.boxQty')?.value),
 
-        adhoc:wantAdhoc,
+        adhoc:wantAdhoc||!!b._isAdhocStore,
 
         costs,
 
