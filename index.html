@@ -1,5 +1,5 @@
 <!doctype html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102f53"><title>Report Pengiriman</title><link rel="stylesheet" href="/src/css/app.css"><link rel="manifest" href="/manifest.webmanifest"><style>
-.modeChoiceDisabled{opacity:.55;filter:grayscale(.25)}.modeChoiceDisabled input{pointer-events:none}
+.modeChoiceDisabled{opacity:.55;filter:grayscale(.25);cursor:not-allowed}.modeChoiceDisabled input{pointer-events:none}
 .modeChoice[for="choiceAdhoc"]{border-color:#f0b84b;background:linear-gradient(145deg,#fffcf2,#fff3d6)}
 .modeChoice[for="choiceAdhoc"] .modeIcon{background:#fde7b2}
 #unitAdhocSelect,#vendorAdhocSelect{display:block;width:100%;min-height:42px;padding:11px 12px;background:#fff!important;border:1.5px solid #1686f5!important;border-radius:13px;color:#102f4c!important;-webkit-text-fill-color:#102f4c!important;font-weight:800;position:relative;z-index:5}
@@ -17,7 +17,7 @@
 <label class="modeChoice" for="choiceMutation"><input id="choiceMutation" type="checkbox"><span class="modeIcon">🚚</span><span class="modeChoiceText"><b>Status Mutasi</b><small>Input asal, tujuan, dan toll mutasi.</small></span><span class="modeTick">✓</span></label>
 <label class="modeChoice" for="choiceStandby"><input id="choiceStandby" type="checkbox"><span class="modeIcon">⏸️</span><span class="modeChoiceText"><b>Standby</b><small>Input No. Job Order saja.</small></span><span class="modeTick">✓</span></label>
 <label class="modeChoice" for="choiceSfp"><input id="choiceSfp" type="checkbox"><span class="modeIcon">🚛</span><span class="modeChoiceText"><b>Delivery SFP</b><small id="sfpAreaHint">Khusus 5 area SFP.</small></span><span class="modeTick">✓</span></label>
-<label class="modeChoice" for="choiceAdhoc"><input id="choiceAdhoc" type="checkbox"><span class="modeIcon">⚡</span><span class="modeChoiceText"><b>ADHOC</b><small>Input ID toko, biaya, dan evidence (ADHOC).</small></span><span class="modeTick">✓</span></label>
+<label class="modeChoice modeChoiceDisabled" for="choiceAdhoc" aria-disabled="true" title="Menu ADHOC diblokir sementara"><input id="choiceAdhoc" type="checkbox" disabled aria-disabled="true"><span class="modeIcon">⚡</span><span class="modeChoiceText"><b>ADHOC</b><small>Diblokir sementara.</small></span><span class="modeTick">✓</span></label>
 </div>
 <div id="storeSection" class="modeSection hidden"><div class="modeSectionTitle"><h2 id="storeSectionHeading">Input Data Kiriman Toko</h2><p id="storeSectionDesc">Tambahkan data toko dan biaya yang dikeluarkan.</p></div><div id="stores"></div><button id="addStore" class="major3d" type="button">＋ Tambah Toko</button></div>
 <div id="mutationSection" class="modeSection hidden"><div class="modeSectionTitle"><h2>Status Mutasi</h2><p>Isi No. Job Order, rute perpindahan unit, dan toll mutasi.</p></div><input id="mutation" type="checkbox" class="hidden" disabled><div id="mutationRows" class="hidden"></div></div>
