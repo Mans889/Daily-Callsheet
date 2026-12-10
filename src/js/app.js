@@ -26,6 +26,8 @@ const SFP_ALLOWED_AREAS=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta 
 
 const CREW_ID_ADHOC_LABEL='Crew ID - ADHOC';
 const STORE_ID_ADHOC_LABEL='ID Toko - ADHOC';
+const STORE_ID_ADHOC_BLOCKED=true;
+const ADHOC_MENU_BLOCKED=true;
 const isAdhocStoreText_=v=>{const s=String(v||'').trim().toUpperCase();return s==='ID ADHOC'||s==='ADHOC'||s===STORE_ID_ADHOC_LABEL.toUpperCase()||s.includes('ADHOC')};
 
 const ADHOC_UNITS=['GMAX','L300','CDE','CDD','CBU','WB'];
@@ -39,8 +41,26 @@ const ADHOC_VENDORS=[
 
 const isStoreTollArea=()=>STORE_TOLL_AREAS.includes(norm(id('area')?.value||''));
 const isSfpAreaAllowed=()=>SFP_ALLOWED_AREAS.map(norm).includes(norm(id('area')?.value||''));
-const isAdhocChecked=()=>!!id('choiceAdhoc')?.checked;
+const isAdhocChecked=()=>!ADHOC_MENU_BLOCKED&&!!id('choiceAdhoc')?.checked;
 const isAdhocCrewText_=v=>{const s=String(v||'').trim().toUpperCase();return s==='ADHOC'||s===CREW_ID_ADHOC_LABEL.toUpperCase()||s.includes('ADHOC')};
+
+function enforceAdhocMenuLock_(){
+  if(!ADHOC_MENU_BLOCKED)return;
+  const cb=id('choiceAdhoc');
+  const lbl=document.querySelector('label[for="choiceAdhoc"]');
+  if(cb){
+    cb.checked=false;
+    cb.disabled=true;
+    cb.setAttribute('aria-disabled','true');
+  }
+  if(lbl){
+    lbl.classList.add('modeChoiceDisabled');
+    lbl.setAttribute('aria-disabled','true');
+    const sm=lbl.querySelector('small');
+    if(sm&&!sm.dataset.origText)sm.dataset.origText=sm.textContent;
+    if(sm)sm.textContent='Diblokir sementara.';
+  }
+}
 
 function bringDropdownToFront_(el){
   if(!el)return;
@@ -73,6 +93,7 @@ function setFieldLock_(el,locked){
 }
 
 function applyAdhocLocks_(){
+  enforceAdhocMenuLock_();
   const manualSlide1=!!state.isCrewIdAdhoc;
   ['plate','unit','vendor','timeIn'].forEach(fid=>{
     const el=id(fid);
@@ -200,7 +221,23 @@ function enforceStrictRegularCrew_(){
   }
 }
 
+function blockAdhocStoreSelection_(b,showMsg=true){
+  if(b){
+    b._isAdhocStore=false;
+    const sidEl=b.querySelector('.sid');
+    const snameEl=b.querySelector('.sname');
+    if(sidEl&&isAdhocStoreText_(sidEl.value))sidEl.value='';
+    if(snameEl&&isAdhocStoreText_(snameEl.value))snameEl.value='';
+    resetStorePricing_(b);
+  }
+  if(showMsg)toast('Opsi ID Toko - ADHOC sedang diblokir sementara.');
+}
+
 function activateAdhocStoreCard_(b){
+  if(STORE_ID_ADHOC_BLOCKED){
+    blockAdhocStoreSelection_(b,true);
+    return;
+  }
   if(!b)return;
   b._isAdhocStore=true;
   const sidEl=b.querySelector('.sid');
@@ -222,6 +259,10 @@ function enforceStrictStoreCard_(b){
   const nVal=String(snameEl.value||'').trim();
   if(!sVal&&!nVal){
     b._isAdhocStore=false;
+    return;
+  }
+  if(STORE_ID_ADHOC_BLOCKED&&isAdhocStoreText_(sVal)){
+    blockAdhocStoreSelection_(b,false);
     return;
   }
   if(b._isAdhocStore||isAdhocStoreText_(sVal)){
@@ -316,7 +357,7 @@ function toast(m){const t=id('toast');t.textContent=m;t.style.display='block';cl
 
 function updateDeviceClock(){const el=id('stepBadge');if(el)el.textContent=new Intl.DateTimeFormat('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date()).replace(/\./g,':')}
 
-function show(n){step=n;$$('.screen').forEach(x=>x.classList.toggle('active',+x.dataset.step===n));id('progress').style.width=`${n*33.33}%`;id('back').style.visibility=n===1?'hidden':'visible';id('next').style.display=n===3?'none':'block';if(n===2)syncMasterRealtime(true);if(n===3)summary();scrollTo({top:0,behavior:'smooth'})}
+function show(n){step=n;$$('.screen').forEach(x=>x.classList.toggle('active',+x.dataset.step===n));id('progress').style.width=`${n*33.33}%`;id('back').style.visibility=n===1?'hidden':'visible';id('next').style.display=n===3?'none':'block';enforceAdhocMenuLock_();if(n===2)syncMasterRealtime(true);if(n===3)summary();scrollTo({top:0,behavior:'smooth'})}
 
 function jobValues(){return $$('.jobInput').map(x=>'JO-'+x.value.replace(/\D/g,''))}
 
@@ -699,8 +740,9 @@ function resetStorePricing_(b){
 function renderStoreSuggest_(b,sourceKey,queryText){
   const listEl=b.querySelector(`.storeSuggestList[data-for="${sourceKey}"]`);
   if(!listEl)return;
-  const adhocStoreOption={id:STORE_ID_ADHOC_LABEL,name:'Ketik Nama Toko Manual (ADHOC)',isAdhocStoreOption:true};
-  const baseStores=(sourceKey==='id'||isAdhocChecked()||state.isCrewIdAdhoc)?[adhocStoreOption,...areaStores()]:areaStores();
+  const adhocStoreOption={id:STORE_ID_ADHOC_LABEL,name:'Ketik Nama Toko Manual (ADHOC)',isAdhocStoreOption:true,isBlocked:STORE_ID_ADHOC_BLOCKED};
+  const showAdhocOption=(sourceKey==='id'||isAdhocChecked()||state.isCrewIdAdhoc)&&!STORE_ID_ADHOC_BLOCKED;
+  const baseStores=showAdhocOption?[adhocStoreOption,...areaStores()]:areaStores();
   const q=String(queryText||'').trim().toLowerCase();
   const matches=q
     ?baseStores.filter(s=>String(s.id||'').toLowerCase().includes(q)||String(s.name||'').toLowerCase().includes(q))
@@ -721,6 +763,11 @@ function renderStoreSuggest_(b,sourceKey,queryText){
       const chosen=listEl._items?.[Number(btn.dataset.idx)];
       if(!chosen)return;
       if(chosen.isAdhocStoreOption||isAdhocStoreText_(chosen.id)){
+        if(STORE_ID_ADHOC_BLOCKED||chosen.isBlocked){
+          blockAdhocStoreSelection_(b,true);
+          hideAllLookupSuggests_();
+          return;
+        }
         activateAdhocStoreCard_(b);
         hideAllLookupSuggests_();
         b.querySelector('.sname')?.focus();
@@ -746,6 +793,11 @@ function wireStore(b){
   const syncRealtime=(sourceKey,rawVal,forceFill=false,showSuggest=true)=>{
     const val=String(rawVal||'').trim();
     if(sourceKey==='id'&&isAdhocStoreText_(val)){
+      if(STORE_ID_ADHOC_BLOCKED){
+        blockAdhocStoreSelection_(b,forceFill);
+        if(forceFill)hideAllLookupSuggests_();
+        return;
+      }
       activateAdhocStoreCard_(b);
       if(forceFill)hideAllLookupSuggests_();
       return;
@@ -977,6 +1029,12 @@ function costRowAmount(row){
 }
 
 function validate2(){
+  enforceAdhocMenuLock_();
+  if(ADHOC_MENU_BLOCKED&&id('choiceAdhoc')?.checked){
+    id('choiceAdhoc').checked=false;
+    syncModeSelection('adhoc');
+    return toast('Menu ADHOC sedang diblokir sementara.'),false;
+  }
   const wantStores=id('choiceStore').checked;
   const wantMutation=id('choiceMutation').checked;
   const wantStandby=!!id('choiceStandby')?.checked;
@@ -997,6 +1055,10 @@ function validate2(){
     if(!boxes.length)return toast('Tambahkan minimal satu toko.'),false;
     for(const b of boxes){
       enforceStrictStoreCard_(b);
+      if(STORE_ID_ADHOC_BLOCKED&&(b._isAdhocStore||isAdhocStoreText_(b.querySelector('.sid')?.value)||isAdhocStoreText_(b.querySelector('.sname')?.value))){
+        blockAdhocStoreSelection_(b,false);
+        return toast('Opsi ID Toko - ADHOC sedang diblokir sementara.'),false;
+      }
       if(!b.querySelector('.sid').value||!String(b.querySelector('.sname').value||'').trim())return toast(b._isAdhocStore?'Isi Nama Toko manual untuk ID Toko - ADHOC.':'Pilih ID Toko atau Nama Toko dari daftar dropdown.'),false;
       const boxQty=b.querySelector('.boxTkbm:not(.hidden) .boxQty');
       if(boxQty&&!num(boxQty.value))return toast('Total Box wajib diisi dan harus lebih dari 0.'),false;
@@ -1050,15 +1112,20 @@ function ensureSfpUI_(){const section=id('sfpSection');if(!section)return;const 
 function readSfpStores_(){const host=sfpContainer_();if(!host)return[];return[...host.querySelectorAll('.sfpStoreRow')].map(row=>({jobOrder:cleanJobOrder(row.querySelector('.sfpJobOrder')?.value||''),name:String(row.querySelector('.sfpStoreName')?.value||'').trim(),storeArea:String(row.querySelector('.sfpStoreArea')?.value||'').trim()}))}
 
 function syncModeSelection(changed=''){
+  enforceAdhocMenuLock_();
   const standby=id('choiceStandby');
   const sfp=id('choiceSfp');
   const adhoc=id('choiceAdhoc');
+  if(changed==='adhoc'&&ADHOC_MENU_BLOCKED){
+    if(adhoc)adhoc.checked=false;
+    toast('Menu ADHOC sedang diblokir sementara.');
+  }
   if(changed==='standby'&&standby?.checked){
     id('choiceStore').checked=false;
     id('choiceMutation').checked=false;
     if(sfp)sfp.checked=false;
     if(adhoc)adhoc.checked=false;
-  }else if(changed==='adhoc'&&adhoc?.checked){
+  }else if(changed==='adhoc'&&!ADHOC_MENU_BLOCKED&&adhoc?.checked){
     id('choiceStore').checked=false;
     if(standby)standby.checked=false;
   }else if(changed==='sfp'&&sfp?.checked){
@@ -1071,7 +1138,7 @@ function syncModeSelection(changed=''){
   const wantMutation=id('choiceMutation').checked;
   const wantStandby=!!standby?.checked;
   const wantSfp=!!sfp?.checked;
-  const wantAdhoc=!!adhoc?.checked;
+  const wantAdhoc=isAdhocChecked();
   const storeHeading=id('storeSectionHeading');
   const storeDesc=id('storeSectionDesc');
   if(storeHeading)storeHeading.textContent=wantAdhoc?'Input Data Kiriman Toko (ADHOC)':'Input Data Kiriman Toko';
