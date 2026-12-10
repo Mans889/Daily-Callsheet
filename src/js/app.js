@@ -25,6 +25,7 @@ const STORE_TOLL_AREAS=['ADW SERANG','ADW RANGKAS'];
 const SFP_ALLOWED_AREAS=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat','ADW Bogor'];
 
 const CREW_ID_ADHOC_LABEL='Crew ID - ADHOC';
+const CREW_ID_ADHOC_BLOCKED=true;
 const STORE_ID_ADHOC_LABEL='ID Toko - ADHOC';
 const STORE_ID_ADHOC_BLOCKED=true;
 const ADHOC_MENU_BLOCKED=true;
@@ -94,7 +95,8 @@ function setFieldLock_(el,locked){
 
 function applyAdhocLocks_(){
   enforceAdhocMenuLock_();
-  const manualSlide1=!!state.isCrewIdAdhoc;
+  if(CREW_ID_ADHOC_BLOCKED&&state.isCrewIdAdhoc)state.isCrewIdAdhoc=false;
+  const manualSlide1=!CREW_ID_ADHOC_BLOCKED&&!!state.isCrewIdAdhoc;
   ['plate','unit','vendor','timeIn'].forEach(fid=>{
     const el=id(fid);
     if(!el)return;
@@ -126,7 +128,7 @@ function renderAdhocUnitSelect_(){
       unitInput.dispatchEvent(new Event('change',{bubbles:true}));
     });
   }
-  if(state.isCrewIdAdhoc){
+  if(!CREW_ID_ADHOC_BLOCKED&&state.isCrewIdAdhoc){
     unitInput.classList.add('hidden');
     sel.classList.remove('hidden');
     sel.disabled=false;
@@ -158,7 +160,7 @@ function renderAdhocVendorSelect_(){
       vendorInput.dispatchEvent(new Event('change',{bubbles:true}));
     });
   }
-  if(state.isCrewIdAdhoc){
+  if(!CREW_ID_ADHOC_BLOCKED&&state.isCrewIdAdhoc){
     vendorInput.classList.add('hidden');
     sel.classList.remove('hidden');
     sel.disabled=false;
@@ -172,7 +174,19 @@ function renderAdhocVendorSelect_(){
   }
 }
 
+function blockCrewIdAdhocSelection_(showMsg=true){
+  deactivateCrewIdAdhoc_();
+  if(id('crewId')&&isAdhocCrewText_(id('crewId').value))id('crewId').value='';
+  if(id('driver')&&isAdhocCrewText_(id('driver').value))id('driver').value='';
+  ['plate','unit','vendor','timeIn'].forEach(f=>{if(id(f))id(f).value=''});
+  if(showMsg)toast('Opsi Crew ID - ADHOC sedang diblokir sementara.');
+}
+
 function activateCrewIdAdhoc_(){
+  if(CREW_ID_ADHOC_BLOCKED){
+    blockCrewIdAdhocSelection_(true);
+    return;
+  }
   state.isCrewIdAdhoc=true;
   if(id('crewId'))id('crewId').value=CREW_ID_ADHOC_LABEL;
   if(id('driver')&&isAdhocCrewText_(id('driver').value))id('driver').value='';
@@ -193,7 +207,7 @@ function deactivateCrewIdAdhoc_(){
 }
 
 function isStrictRegularListActive_(){
-  return !state.isCrewIdAdhoc && !isAdhocChecked();
+  return CREW_ID_ADHOC_BLOCKED || (!state.isCrewIdAdhoc && !isAdhocChecked());
 }
 
 function enforceStrictRegularCrew_(){
@@ -205,7 +219,8 @@ function enforceStrictRegularCrew_(){
   const dVal=String(driverEl.value||'').trim().toLowerCase();
   if(!cVal&&!dVal)return;
   if(isAdhocCrewText_(cVal)||isAdhocCrewText_(dVal)){
-    activateCrewIdAdhoc_();
+    if(CREW_ID_ADHOC_BLOCKED)blockCrewIdAdhocSelection_(false);
+    else activateCrewIdAdhoc_();
     return;
   }
   const matched=list.find(x=>
@@ -418,7 +433,7 @@ function syncRitaseLabelsOnly(){$$('.storeCard').forEach((b,i)=>{const ri=Math.m
 function syncRitase(){$$('.storeCard').forEach((b,i)=>{const ri=Math.min(i,Math.max(0,jobValues().length-1)),j=jobValues()[ri]||'';b.querySelector('.ritChip').textContent='Rit '+(ri+1);const jc=b.querySelector('.joChip');if(jc)jc.textContent=j})}
 
 function areaCrews(){
-  let all=DATA.crews||[];
+  let all=(DATA.crews||[]).filter(x=>!isAdhocCrewText_(x.crewId)&&!isAdhocCrewText_(x.driver));
   const selectedArea=String(id('area')?.value||'').trim();
   if(id('choiceSfp')?.checked){
     const allowed=SFP_ALLOWED_AREAS.map(norm);
@@ -455,7 +470,11 @@ function hideAllLookupSuggests_(exceptEl=null){
 
 function applyCrewSelection_(c){
   if(!c)return;
-  if(c.isAdhocOption||isAdhocCrewText_(c.crewId)){
+  if(c.isBlocked||c.isAdhocOption||isAdhocCrewText_(c.crewId)||isAdhocCrewText_(c.driver)){
+    if(CREW_ID_ADHOC_BLOCKED||c.isBlocked){
+      blockCrewIdAdhocSelection_(true);
+      return;
+    }
     activateCrewIdAdhoc_();
     return;
   }
@@ -474,7 +493,15 @@ function renderCrewSuggest_(sourceKey,queryText){
   if(!fieldEl)return;
   const listEl=fieldEl.querySelector(`.crewSuggestList[data-for="${sourceKey}"]`);
   if(!listEl)return;
-  const adhocEntry={crewId:CREW_ID_ADHOC_LABEL,driver:'Input Manual ADHOC',plate:'',unit:'',vendor:'',isAdhocOption:true};
+  const adhocEntry={
+    crewId:CREW_ID_ADHOC_LABEL,
+    driver:CREW_ID_ADHOC_BLOCKED?'Diblokir sementara':'Input Manual ADHOC',
+    plate:'',
+    unit:'',
+    vendor:'',
+    isAdhocOption:true,
+    isBlocked:CREW_ID_ADHOC_BLOCKED
+  };
   const crews=[adhocEntry,...areaCrews()];
   const q=String(queryText||'').trim().toLowerCase();
   const matches=q
@@ -487,7 +514,10 @@ function renderCrewSuggest_(sourceKey,queryText){
     listEl.classList.remove('hidden');
     return;
   }
-  listEl.innerHTML=limited.map((c,idx)=>`<button type="button" class="storeSuggestItem" data-idx="${idx}"><span class="ssId">${esc(c.crewId||'-')}</span><span class="ssName">${esc(c.driver||'-')}${c.plate?' · '+esc(c.plate):''}</span></button>`).join('');
+  listEl.innerHTML=limited.map((c,idx)=>{
+    const blocked=!!c.isBlocked;
+    return `<button type="button" class="storeSuggestItem${blocked?' is-disabled':''}" data-idx="${idx}"${blocked?' aria-disabled="true"':''}><span class="ssId">${esc(c.crewId||'-')}</span><span class="ssName">${esc(c.driver||'-')}${c.plate?' · '+esc(c.plate):''}</span></button>`;
+  }).join('');
   listEl._items=limited;
   listEl.querySelectorAll('.storeSuggestItem').forEach(btn=>{
     const pick=ev=>{
@@ -495,6 +525,13 @@ function renderCrewSuggest_(sourceKey,queryText){
       ev.stopPropagation();
       const chosen=listEl._items?.[Number(btn.dataset.idx)];
       if(!chosen)return;
+      if(chosen.isBlocked||chosen.isAdhocOption||isAdhocCrewText_(chosen.crewId)){
+        if(CREW_ID_ADHOC_BLOCKED||chosen.isBlocked){
+          toast('Opsi Crew ID - ADHOC sedang diblokir sementara.');
+          hideAllLookupSuggests_();
+          return;
+        }
+      }
       applyCrewSelection_(chosen);
       hideAllLookupSuggests_();
     };
@@ -513,7 +550,7 @@ function setupCrewRealtimeLookup(){
   driverInput.dataset.realtimeWired='1';
 
   [
-    ['crewId',crewInput,'Ketik Crew ID atau ADHOC'],
+    ['crewId',crewInput,'Ketik Crew ID'],
     ['driver',driverInput,'Cari / ketik Nama Driver...']
   ].forEach(([key,el,ph])=>{
     el.removeAttribute('list');
@@ -534,11 +571,16 @@ function setupCrewRealtimeLookup(){
     const syncCrewRealtime=(rawVal,forceFill=false,showSuggest=true)=>{
       const val=String(rawVal||'').trim();
       if(isAdhocCrewText_(val)){
+        if(CREW_ID_ADHOC_BLOCKED){
+          blockCrewIdAdhocSelection_(forceFill);
+          if(forceFill)hideAllLookupSuggests_();
+          return;
+        }
         activateCrewIdAdhoc_();
         if(forceFill)hideAllLookupSuggests_();
         return;
       }
-      if(state.isCrewIdAdhoc&&key==='driver'){
+      if(!CREW_ID_ADHOC_BLOCKED&&state.isCrewIdAdhoc&&key==='driver'){
         return;
       }
       if(!val){
@@ -585,7 +627,8 @@ function setupCrewRealtimeLookup(){
 function refreshCrewLists(){
   setupCrewRealtimeLookup();
   const c=areaCrews();
-  if(id('crewList'))id('crewList').innerHTML=`<option value="${esc(CREW_ID_ADHOC_LABEL)}">Input Manual ADHOC</option>`+c.map(x=>`<option value="${esc(x.crewId)}">${esc(x.driver)}</option>`).join('');
+  const adhocOpt=CREW_ID_ADHOC_BLOCKED?'':`<option value="${esc(CREW_ID_ADHOC_LABEL)}">Input Manual ADHOC</option>`;
+  if(id('crewList'))id('crewList').innerHTML=adhocOpt+c.map(x=>`<option value="${esc(x.crewId)}">${esc(x.driver)}</option>`).join('');
   if(id('driverList'))id('driverList').innerHTML=c.map(x=>`<option value="${esc(x.driver)}">${esc(x.crewId)}</option>`).join('');
   const openCrew=document.querySelector('.crewSuggestList[data-for="crewId"]:not(.hidden)');
   if(openCrew)renderCrewSuggest_('crewId',id('crewId').value);
@@ -607,7 +650,11 @@ function refreshArea(){
 
 function pickCrew(k){
   const raw=String(id(k==='crewId'?'crewId':'driver').value||'').trim();
-  if(isAdhocCrewText_(raw)){activateCrewIdAdhoc_();return;}
+  if(isAdhocCrewText_(raw)){
+    if(CREW_ID_ADHOC_BLOCKED)blockCrewIdAdhocSelection_(true);
+    else activateCrewIdAdhoc_();
+    return;
+  }
   const c=areaCrews().find(x=>String(x[k]).toLowerCase()===raw.toLowerCase());
   if(c)applyCrewSelection_(c);
 }
@@ -704,7 +751,7 @@ function storeCard(){
   const i=$$('.storeCard').length,ritIndex=i,box=document.createElement('div');
   box.className='storeCard';
   box._photos={};
-  box.innerHTML=`<div class="storeHead"><b>Toko ${i+1}</b>${i?'<button class="removeBtn" type="button">×</button>':''}</div><div class="storeMeta"><span class="metaChip ritChip">Rit ${ritIndex+1}</span></div><div class="grid"><div class="field jobOrderField"><label>No. Job Order <small>(Opsional)</small></label><div class="joInputWrap"><b>JO-</b><input class="storeJobOrder" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order"></div></div><div class="field storeLookupField"><label class="req">ID Toko</label><input class="sid" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="Cari ID Toko atau ID ADHOC..."><div class="storeSuggestList hidden" data-for="id"></div></div><div class="field storeLookupField"><label class="req">Nama Toko</label><input class="sname" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Cari / ketik Nama Toko..."><div class="storeSuggestList hidden" data-for="name"></div></div></div><div class="costGrid">${COSTS.map(([k,l])=>`<div class="costBox" data-cost="${k}"><label>${l}</label>${k==='tkbm'?'<div class="manualTkbm"><div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div><div class="tkbmLimitText"></div></div><div class="boxTkbm hidden"><div class="boxQtyWrap"><input class="boxQty" inputmode="numeric" value=""><div class="boxQtyCaption">Total Box</div></div><div><div class="money"><b>Rp</b><input class="boxTkbmValue tkbmReadonly" readonly value="0"></div><div class="boxRate"></div></div></div>':'<div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div>'}${k==='parking'?'<div class="parkingLimitText"></div>':''}<div class="dual"><button class="photoBtn upload" type="button">Upload</button><button class="photoBtn camera" type="button">Camera</button></div><input class="fileHidden fu" type="file" accept="image/*"><input class="fileHidden fc" type="file" accept="image/*" capture="environment"><img class="preview hidden"></div>`).join('')}</div>`;
+  box.innerHTML=`<div class="storeHead"><b>Toko ${i+1}</b>${i?'<button class="removeBtn" type="button">×</button>':''}</div><div class="storeMeta"><span class="metaChip ritChip">Rit ${ritIndex+1}</span></div><div class="grid"><div class="field jobOrderField"><label>No. Job Order <small>(Opsional)</small></label><div class="joInputWrap"><b>JO-</b><input class="storeJobOrder" inputmode="numeric" maxlength="20" placeholder="Nomor Job Order"></div></div><div class="field storeLookupField"><label class="req">ID Toko</label><input class="sid" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="Cari ID Toko..."><div class="storeSuggestList hidden" data-for="id"></div></div><div class="field storeLookupField"><label class="req">Nama Toko</label><input class="sname" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Cari / ketik Nama Toko..."><div class="storeSuggestList hidden" data-for="name"></div></div></div><div class="costGrid">${COSTS.map(([k,l])=>`<div class="costBox" data-cost="${k}"><label>${l}</label>${k==='tkbm'?'<div class="manualTkbm"><div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div><div class="tkbmLimitText"></div></div><div class="boxTkbm hidden"><div class="boxQtyWrap"><input class="boxQty" inputmode="numeric" value=""><div class="boxQtyCaption">Total Box</div></div><div><div class="money"><b>Rp</b><input class="boxTkbmValue tkbmReadonly" readonly value="0"></div><div class="boxRate"></div></div></div>':'<div class="money"><b>Rp</b><input class="cost" inputmode="numeric" value="0"></div>'}${k==='parking'?'<div class="parkingLimitText"></div>':''}<div class="dual"><button class="photoBtn upload" type="button">Upload</button><button class="photoBtn camera" type="button">Camera</button></div><input class="fileHidden fu" type="file" accept="image/*"><input class="fileHidden fc" type="file" accept="image/*" capture="environment"><img class="preview hidden"></div>`).join('')}</div>`;
   id('stores').append(box);
   const joInput=box.querySelector('.storeJobOrder');
   if(joInput)joInput.oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'')};
@@ -955,10 +1002,14 @@ function parseClockMinutes_(value,allow24=false){
 }
 
 function validate1(){
+  if(CREW_ID_ADHOC_BLOCKED&&(state.isCrewIdAdhoc||isAdhocCrewText_(id('crewId')?.value)||isAdhocCrewText_(id('driver')?.value))){
+    blockCrewIdAdhocSelection_(false);
+    return toast('Opsi Crew ID - ADHOC sedang diblokir sementara.'),false;
+  }
   if(isStrictRegularListActive_())enforceStrictRegularCrew_();
   const timeInEl=id('timeIn'),timeOutEl=id('timeOut');
   if(!id('date').value||!id('area').value||!id('crewId').value||!id('driver').value||!timeInEl.value||!timeOutEl.value)return toast('Lengkapi semua field wajib.'),false;
-  if(state.isCrewIdAdhoc){
+  if(!CREW_ID_ADHOC_BLOCKED&&state.isCrewIdAdhoc){
     const unitVal=String(id('unitAdhocSelect')?.value||id('unit')?.value||'').trim();
     const vendorVal=String(id('vendorAdhocSelect')?.value||id('vendor')?.value||'').trim();
     if(!unitVal)return toast('Pilih Tipe Unit ADHOC terlebih dahulu.'),false;
@@ -1179,8 +1230,9 @@ function payload(){
   const standbyJob=cleanJobOrder(id('standbyJobOrder')?.value||'');
   const sfpStores=deliverySfp?readSfpStores_():[];
   const firstSfpJob=sfpStores.find(x=>x.jobOrder)?.jobOrder||'';
-  const unitVal=state.isCrewIdAdhoc?(id('unitAdhocSelect')?.value||id('unit').value):id('unit').value;
-  const vendorVal=state.isCrewIdAdhoc?(id('vendorAdhocSelect')?.value||id('vendor').value):id('vendor').value;
+  const isCrewAdhoc=!CREW_ID_ADHOC_BLOCKED&&state.isCrewIdAdhoc;
+  const unitVal=isCrewAdhoc?(id('unitAdhocSelect')?.value||id('unit').value):id('unit').value;
+  const vendorVal=isCrewAdhoc?(id('vendorAdhocSelect')?.value||id('vendor').value):id('vendor').value;
   return{
     header:{
       date:id('date').value,
@@ -1201,7 +1253,7 @@ function payload(){
     },
     standby,
     deliverySfp,
-    adhoc:wantAdhoc||state.isCrewIdAdhoc||storeCards.some(b=>!!b._isAdhocStore),
+    adhoc:wantAdhoc||isCrewAdhoc||storeCards.some(b=>!!b._isAdhocStore),
     sfpStores,
     stores:includeStoreCards?storeCards.map((b,i)=>{
       const costs={};
@@ -2169,7 +2221,7 @@ $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUp
 [['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
 
 async function submitWithRecovery_(formPayload) {
-  const requestId = (window.crypto && crypto.randomUUID)
+  const requestId = (window.crypto && window.randomUUID)
     ? crypto.randomUUID()
     : ('req_' + Date.now() + '_' + Math.random().toString(36).slice(2));
   const body = Object.assign({}, formPayload, { requestId });
