@@ -1,13 +1,9 @@
 /**
  * Cloudflare Pages Function: POST /api/proxy
- *
- * CALLSHEET_GAS_URL              = endpoint Apps Script lama (MasterRouter/submit)
- * CALLSHEET_DASHBOARD_GAS_URL    = endpoint Web App project DASHBOARD AREA
- * CALLSHEET_API_TOKEN            = token API yang sama untuk kedua endpoint
- *
- * Submit dan submitStatus tetap menuju MasterRouter agar penerimaan transaksi
- * ke 11 Area Worker tidak berubah. Semua action dashboard/summary/monitor
- * menuju project DASHBOARD AREA.
+ * DIRECT AREA ROUTING:
+ * - submit -> masing-masing Area Worker (tanpa antrean submit MasterRouter)
+ * - submitStatus -> MasterRouter hanya untuk kompatibilitas transaksi lama
+ * - action lain -> Dashboard Area
  */
 const NO_CACHE = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
@@ -15,89 +11,115 @@ const NO_CACHE = {
   "Expires": "0",
   "Content-Type": "application/json; charset=utf-8"
 };
+const SHARED_SECRET = "CALLSHEET_SHARD_2026";
+const AREA_ENDPOINTS = {
+  "ADW Serang": "https://script.google.com/macros/s/AKfycbyVvr_8ScMy9hPV7Spe8o0lnVZOkiEAN7Nw1-67BDfg0l77N2o8TfOTPUD1o66tPtBjUA/exec",
+  "ADW Bogor": "https://script.google.com/macros/s/AKfycbwzwkxt4qJ-I1y5SBghc8EZFNHkc2LrsfN42tEAea25P1Rd1XM2SlWtFptFLakXdleB/exec",
+  "ADW Jakarta Pusat": "https://script.google.com/macros/s/AKfycbxbbvMgpr73iwTDRAb9IWW4DbTttkzwdJcYsnlgfMWzs-CX7yxKurD4LRSh9Kjdkm0Qxw/exec",
+  "ADW Jakarta Selatan": "https://script.google.com/macros/s/AKfycbxzLkjzdxnmdKBiZ3UPNxoJwed0rXzOueaqMl9ZUGumUbzP-aCFffYX1fNKhEzP0sc-/exec",
+  "ADW Jakarta Timur A": "https://script.google.com/macros/s/AKfycbzM21sFg0VvOQx0yHVBg3JQG8jxd9SkTLB6qQLrVdWbGmpgeiB-eONVw22BkzO1pXXI/exec",
+  "ADW Jakarta Utara (Sunter)": "https://script.google.com/macros/s/AKfycbzTx7qbEhp6Vsd-WLZzxrF-VotabWMsI7RwiAR_Z9iCQIHPsxhFJYI1QNaIx5SDU2u_QQ/exec",
+  "ADW Tangerang": "https://script.google.com/macros/s/AKfycbx_lpKWWo1gezTpC-YdfU82Tj7QxaIzGcBhUj1pJ0KVYMD93aZVSCnEISzHC4LOV2e_TQ/exec",
+  "DC Cikarang": "https://script.google.com/macros/s/AKfycbxWzoCkUH9C2Y5CuUVvg_RoCcbUJaqBYDw_gU1oDgJd53D3D8xu_K-3Co7P940cDBun/exec",
+  "DPC Bogor (Dramaga)": "https://script.google.com/macros/s/AKfycbxnnCD2ukYNRayO-l6F_dGL_S0lk2khpKDIOPBCDzNjmpayW7Kgm6tvaf3ykalJHGl9mw/exec",
+  "DPC Jakarta Timur (Halim)": "https://script.google.com/macros/s/AKfycbz9cklmPqho-SrELtwXvJSwTR6RKgzauLISNyLprU0_51mEK1_hpaocT8pz9e5MqeNo/exec",
+  "DPC Pondok Pinang": "https://script.google.com/macros/s/AKfycbwx1tt1sRfEcPbfP_36EmwIZGuuNlu8_U0YyKoa1WKCnWBSgHrXb6Zcwfa17WzDGUrJ-w/exec",
+};
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: NO_CACHE });
 }
+function normArea(v) {
+  return String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+function resolveAreaUrl(area) {
+  const target = normArea(area);
+  for (const [name, url] of Object.entries(AREA_ENDPOINTS)) {
+    if (normArea(name) === target) return url;
+  }
+  if (target.includes("dpc jakarta timur")) return AREA_ENDPOINTS["DPC Jakarta Timur (Halim)"];
+  if (target.includes("adw jakarta utara")) return AREA_ENDPOINTS["ADW Jakarta Utara (Sunter)"];
+  if (target.includes("dpc bogor")) return AREA_ENDPOINTS["DPC Bogor (Dramaga)"];
+  if (target.includes("bogor")) return AREA_ENDPOINTS["ADW Bogor"];
+  if (target.includes("cikarang")) return AREA_ENDPOINTS["DC Cikarang"];
+  if (target.includes("tangerang")) return AREA_ENDPOINTS["ADW Tangerang"];
+  if (target.includes("serang")) return AREA_ENDPOINTS["ADW Serang"];
+  if (target.includes("jakarta pusat")) return AREA_ENDPOINTS["ADW Jakarta Pusat"];
+  if (target.includes("pondok pinang")) return AREA_ENDPOINTS["DPC Pondok Pinang"];
+  if (target.includes("jakarta timur a")) return AREA_ENDPOINTS["ADW Jakarta Timur A"];
+  if (target.includes("jakarta selatan")) return AREA_ENDPOINTS["ADW Jakarta Selatan"];
+  return "";
+}
+async function postGas(url, payload, signal) {
+  const upstream = await fetch(url, {
+    method: "POST",
+    redirect: "follow",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal
+  });
+  const raw = await upstream.text();
+  let data;
+  try { data = raw ? JSON.parse(raw) : {}; }
+  catch {
+    throw new Error("Google Apps Script mengembalikan respons bukan JSON: " + raw.slice(0, 300));
+  }
+  if (!upstream.ok) throw new Error(data.message || data.error || `Google Apps Script HTTP ${upstream.status}`);
+  return data;
+}
 
 export async function onRequest({ request, env }) {
   if (request.method !== "POST") {
-    return new Response(JSON.stringify({
-      ok: false,
-      message: "Method not allowed. Endpoint ini hanya menerima POST."
-    }), { status: 405, headers: { ...NO_CACHE, "Allow": "POST" } });
+    return json({ ok:false, message:"Method not allowed. Endpoint ini hanya menerima POST." },405);
   }
-
   const dashboardUrl = env.CALLSHEET_DASHBOARD_GAS_URL;
-  const submitUrl = env.CALLSHEET_SUBMIT_GAS_URL || env.CALLSHEET_GAS_URL;
+  const legacySubmitUrl = env.CALLSHEET_SUBMIT_GAS_URL || env.CALLSHEET_GAS_URL;
   const apiToken = env.CALLSHEET_API_TOKEN;
-
-  if (!dashboardUrl || !submitUrl || !apiToken) {
-    return json({
-      ok: false,
-      message: "Environment Variables wajib: CALLSHEET_DASHBOARD_GAS_URL, CALLSHEET_GAS_URL (atau CALLSHEET_SUBMIT_GAS_URL), dan CALLSHEET_API_TOKEN."
-    }, 500);
+  if (!dashboardUrl || !legacySubmitUrl || !apiToken) {
+    return json({ ok:false, message:"Environment Variables wajib: CALLSHEET_DASHBOARD_GAS_URL, CALLSHEET_GAS_URL (atau CALLSHEET_SUBMIT_GAS_URL), dan CALLSHEET_API_TOKEN." },500);
   }
-
   let body;
   try { body = await request.json(); }
-  catch { return json({ ok: false, message: "Body request bukan JSON yang valid." }, 400); }
+  catch { return json({ok:false,message:"Body request bukan JSON yang valid."},400); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ok:false,message:"Body request harus berupa object JSON."},400);
+  const action = String(body.action || "").trim();
+  const payload = body.payload || {};
+  if (!action) return json({ok:false,message:"Action tidak ditemukan."},400);
 
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return json({ ok: false, message: "Body request harus berupa object JSON." }, 400);
+  let targetUrl = dashboardUrl;
+  let gasAction = action;
+  let gasPayload = payload;
+
+  if (action === "submit") {
+    const area = String(payload?.header?.area || "").trim();
+    targetUrl = resolveAreaUrl(area);
+    if (!targetUrl) return json({ok:false,status:"FAILED",message:"Area tidak terdaftar pada direct routing: " + area},400);
+    gasAction = "directSubmit";
+  } else if (action === "submitStatus") {
+    // Backward compatibility untuk requestId dari sistem antrean MasterRouter lama.
+    targetUrl = legacySubmitUrl;
   }
 
-  const action = String(body.action || "").trim();
-  if (!action) return json({ ok: false, message: "Action tidak ditemukan." }, 400);
-
-  // Hanya penerimaan submit dan pemeriksaan status antrean submit yang tetap di MasterRouter.
-  const legacyActions = new Set(["submit", "submitStatus"]);
-  const targetUrl = legacyActions.has(action) ? submitUrl : dashboardUrl;
-
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
-
+  const timeoutMs = action === "submit" ? 110000 : 25000;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const upstream = await fetch(targetUrl, {
-      method: "POST",
-      redirect: "follow",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action,
-        payload: body.payload || {},
-        token: apiToken,
-        _ts: body._ts || Date.now()
-      }),
-      signal: controller.signal
-    });
-
-    const raw = await upstream.text();
-    let data;
-    try { data = raw ? JSON.parse(raw) : {}; }
-    catch {
-      return json({
-        ok: false,
-        message: "Google Apps Script mengembalikan respons yang bukan JSON.",
-        upstreamStatus: upstream.status,
-        detail: raw.slice(0, 400)
-      }, 502);
-    }
-
-    if (!upstream.ok) {
-      return json({
-        ok: false,
-        message: data.message || `Google Apps Script HTTP ${upstream.status}.`,
-        upstreamStatus: upstream.status
-      }, 502);
-    }
-    return json(data, 200);
+    const result = await postGas(targetUrl, {
+      action: gasAction,
+      payload: gasPayload,
+      token: apiToken,
+      secret: SHARED_SECRET,
+      _ts: body._ts || Date.now()
+    }, controller.signal);
+    return json(result,200);
   } catch (err) {
     const timedOut = err && err.name === "AbortError";
     return json({
-      ok: false,
+      ok:false,
+      status: timedOut ? "REVIEW_REQUIRED" : "FAILED",
       message: timedOut
-        ? "Google Apps Script tidak merespons dalam 25 detik."
-        : `Proxy gagal menghubungi Google Apps Script: ${String(err?.message || err)}`
+        ? "Worker Area belum merespons dalam batas waktu. Jangan submit ulang dengan requestId baru; periksa transaksi di Sheet Area."
+        : "Gagal menghubungi Worker Area: " + String(err?.message || err)
     }, timedOut ? 504 : 502);
   } finally {
     clearTimeout(timeout);
