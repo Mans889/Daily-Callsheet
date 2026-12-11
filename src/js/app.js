@@ -2220,11 +2220,44 @@ id('timeOut').oninput=e=>{let d=e.target.value.replace(/\D/g,'').slice(0,4);e.ta
 $$('.odoUpload').forEach(b=>b.onclick=()=>id(b.dataset.odo==='start'?'odoStartUpload':'odoEndUpload').click());
 [['odoStartUpload','odoStartPreview','start'],['odoEndUpload','odoEndPreview','end']].forEach(([f,p,k])=>id(f).onchange=()=>setPhoto(id(f).files[0],id(p),null,k));
 
+function setSubmitOverlayStage_(title, message){
+  const overlay=id('overlay');
+  if(!overlay)return;
+  const titleEl=overlay.querySelector('b');
+  const messageEl=overlay.querySelector('small');
+  if(titleEl)titleEl.textContent=title||'Mengirim Data';
+  if(messageEl)messageEl.textContent=message||'Mohon tunggu, jangan tutup aplikasi.';
+  overlay.classList.remove('hidden');
+  overlay.setAttribute('aria-busy','true');
+}
+
+function hideSubmitOverlay_(){
+  const overlay=id('overlay');
+  if(!overlay)return;
+  overlay.classList.add('hidden');
+  overlay.removeAttribute('aria-busy');
+}
+
 async function submitWithRecovery_(formPayload) {
   const requestId = (window.crypto && window.randomUUID)
     ? crypto.randomUUID()
     : ('req_' + Date.now() + '_' + Math.random().toString(36).slice(2));
-  const body = Object.assign({}, formPayload, { requestId });
+  // Pastikan kontrak payload selalu konsisten, termasuk mode Mutasi tanpa input toko.
+  const body = Object.assign({}, formPayload, {
+    header: (formPayload && formPayload.header && typeof formPayload.header === 'object') ? formPayload.header : {},
+    stores: (formPayload && Array.isArray(formPayload.stores)) ? formPayload.stores : [],
+    mutation: (formPayload && formPayload.mutation && typeof formPayload.mutation === 'object')
+      ? formPayload.mutation
+      : { enabled:false, jobOrder:'', from:'', destinations:[], toll:0 },
+    requestId
+  });
+  if (!Object.keys(body.header).length) {
+    throw new Error('Data header belum terbentuk. Periksa data pengiriman sebelum submit.');
+  }
+  if (body.mutation.enabled) {
+    body.mutation.destinations = Array.isArray(body.mutation.destinations) ? body.mutation.destinations : [];
+    body.stores = Array.isArray(body.stores) ? body.stores : [];
+  }
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   let accepted = false;
   let response;
@@ -2271,6 +2304,7 @@ async function submitWithRecovery_(formPayload) {
   const started = Date.now();
   let delay = 1200;
   let lastStage = '';
+  setSubmitOverlayStage_('Data masuk antrean', 'Menunggu Worker Area menerima dan memproses transaksi.');
   while (Date.now() - started < 10 * 60 * 1000) {
     const status = String(response?.status || '').toUpperCase();
     if ((status === 'AREA_QUEUED' || status === 'DONE') && response.jobId) return response;
@@ -2287,8 +2321,8 @@ async function submitWithRecovery_(formPayload) {
     }
     const overlaySmall = id('overlay')?.querySelector('small');
     const stageText = response?.stage || response?.message || 'Menunggu worker memproses transaksi';
-    if (overlaySmall && stageText !== lastStage) {
-      overlaySmall.textContent = stageText;
+    if (stageText !== lastStage) {
+      setSubmitOverlayStage_('Data sedang diproses', stageText);
       lastStage = stageText;
     }
     await sleep(delay);
@@ -2304,7 +2338,7 @@ async function submitWithRecovery_(formPayload) {
 
 id('next').onclick=()=>{if(step===1&&!validate1())return;if(step===2&&!validate2())return;show(step+1)};
 id('back').onclick=()=>show(Math.max(1,step-1));
-id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';id('overlay').classList.remove('hidden');const overlayTitle=id('overlay').querySelector('b'),overlaySmall=id('overlay').querySelector('small');try{if(overlayTitle)overlayTitle.textContent='Mengoptimalkan Foto';if(overlaySmall)overlaySmall.textContent='Tunggu sampai seluruh foto selesai dikompresi';await waitForPhotoCompression();const photoPayloadCheck=payload();const missingPhotoPayload=[];if(id('odoStartUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.start)missingPhotoPayload.push('Odometer awal');if(id('odoEndUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.end)missingPhotoPayload.push('Odometer akhir');photoPayloadCheck.stores.forEach((store,i)=>{const card=$$('.storeCard')[i];card?.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost;const chosen=!!(row.querySelector('.fu')?.files?.length||row.querySelector('.fc')?.files?.length);if(chosen&&!store.photos?.[key])missingPhotoPayload.push('Rit '+(i+1)+' '+key);});});if(missingPhotoPayload.length)throw new Error('Foto belum masuk payload: '+missingPhotoPayload.join(', '));if(overlayTitle)overlayTitle.textContent='Mengirim Data & Foto';if(overlaySmall)overlaySmall.textContent='Transaksi diterima, menunggu worker memproses foto dan data';submitBtn.textContent='Mengirim Data...';const x=await submitWithRecovery_(photoPayloadCheck);if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');recordAdhocEntriesFromPayload_(photoPayloadCheck);id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;id('overlay').classList.add('hidden');submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Memeriksa PDF...';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Mengambil status dan link PDF yang sudah tersimpan di Sheet Area...';try{const existing=await api('status',{jobId:x.jobId});if(existing&&String(existing.status||'').toUpperCase()==='DONE'&&existing.pdfUrl){const url=downloadUrl(existing.pdfUrl);status.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return;}if(existing&&String(existing.status||'').toUpperCase().startsWith('ERROR')){status.textContent='PDF gagal diproses: '+(existing.message||existing.status);return;}status.textContent='PDF belum tersedia. Memantau status file yang sama di Sheet Area...';poll(x.jobId);}catch(err){status.textContent='Belum bisa membaca status PDF. Mencoba memeriksa ulang data yang sama...';poll(x.jobId);}};}catch(x){id('overlay').classList.add('hidden');if(x&&x.submitUncertain){submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Memeriksa Status Submit';toast(x.message||'Status submit belum pasti. Jangan kirim ulang.');}else{submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';toast(x.message||'Gagal mengirim data.')}}};
+id('form').onsubmit=async e=>{e.preventDefault();if(!validate1()||!validate2())return;const submitBtn=id('form').querySelector('.submit3d');if(submitBtn.disabled)return;submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Menyiapkan Foto...';setSubmitOverlayStage_('Mengoptimalkan Foto','Tunggu sampai seluruh foto selesai dikompresi. Jangan tutup aplikasi.');try{await waitForPhotoCompression();const photoPayloadCheck=payload();const missingPhotoPayload=[];if(id('odoStartUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.start)missingPhotoPayload.push('Odometer awal');if(id('odoEndUpload')?.files?.length&&!photoPayloadCheck.header.odometerPhotos?.end)missingPhotoPayload.push('Odometer akhir');photoPayloadCheck.stores.forEach((store,i)=>{const card=$$('.storeCard')[i];card?.querySelectorAll('[data-cost]').forEach(row=>{const key=row.dataset.cost;const chosen=!!(row.querySelector('.fu')?.files?.length||row.querySelector('.fc')?.files?.length);if(chosen&&!store.photos?.[key])missingPhotoPayload.push('Rit '+(i+1)+' '+key);});});if(missingPhotoPayload.length)throw new Error('Foto belum masuk payload: '+missingPhotoPayload.join(', '));setSubmitOverlayStage_('Mengirim Data & Foto','Mengirim transaksi ke server dan menunggu konfirmasi antrean.');submitBtn.textContent='Mengirim Data...';const x=await submitWithRecovery_(photoPayloadCheck);if(!x||!x.jobId)throw new Error(x?.message||'Server tidak mengembalikan ID transaksi.');recordAdhocEntriesFromPayload_(photoPayloadCheck);id('result').classList.remove('hidden');id('result').innerHTML=`<b style="color:#15803d">✓ Data Berhasil di Submit!</b><p>Data tersimpan, Callsheet PDF tetap di buat di file data area!</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="secondary3d" id="dataOnlyBtn">Kirim Data Saja</button><button type="button" class="primary3d" id="makeCallsheetBtn">Buat Callsheet?</button></div><div id="pdfStatus" class="pdfLoadingText"></div>`;hideSubmitOverlay_();submitBtn.textContent='✓ Data Terkirim';id('dataOnlyBtn').onclick=()=>{const b=id('dataOnlyBtn');b.disabled=true;id('makeCallsheetBtn').disabled=true;id('pdfStatus').textContent='Data tersimpan. Kembali ke halaman utama...';window.location.reload()};id('makeCallsheetBtn').onclick=async()=>{const b=id('makeCallsheetBtn');if(b.disabled)return;b.disabled=true;b.textContent='Memeriksa PDF...';b.classList.add('is-disabled');b.style.background='#9ca3af';b.style.borderColor='#9ca3af';b.style.color='#ffffff';b.style.opacity='0.8';b.style.cursor='not-allowed';const status=id('pdfStatus');status.textContent='Mengambil status dan link PDF yang sudah tersimpan di Sheet Area...';try{const existing=await api('status',{jobId:x.jobId});if(existing&&String(existing.status||'').toUpperCase()==='DONE'&&existing.pdfUrl){const url=downloadUrl(existing.pdfUrl);status.innerHTML=`<b>PDF siap.</b><br><a class="pdfBtn downloadBtn pdfReadyBtn" href="${esc(url)}" target="_blank" rel="noopener">⬇ Download PDF</a>`;return;}if(existing&&String(existing.status||'').toUpperCase().startsWith('ERROR')){status.textContent='PDF gagal diproses: '+(existing.message||existing.status);return;}status.textContent='PDF belum tersedia. Memantau status file yang sama di Sheet Area...';poll(x.jobId);}catch(err){status.textContent='Belum bisa membaca status PDF. Mencoba memeriksa ulang data yang sama...';poll(x.jobId);}}; }catch(x){hideSubmitOverlay_();if(x&&x.submitUncertain){submitBtn.disabled=true;submitBtn.classList.add('submittedOk');submitBtn.textContent='Memeriksa Status Submit';toast(x.message||'Status submit belum pasti. Jangan kirim ulang.');}else{submitBtn.disabled=false;submitBtn.classList.remove('submittedOk');submitBtn.textContent='Submit & Proses Callsheet';toast(x.message||'Gagal mengirim data.')}}};
 
 id('summaryBtn').onclick=openSummaryGate;
 id('summaryPinCancel').onclick=closeSummaryPin;
