@@ -2,14 +2,25 @@
  * CALLSHEET - FRONTEND API CLIENT
  * Keep this file in the same location currently imported by the app.
  * The API token must NEVER be placed in this browser-side file.
+ *
+ * Timeout khusus Dashboard Summary/Worker Monitor diselaraskan dengan proxy.
+ * Timeout submit sengaja TIDAK diubah pada revisi ini agar alur transaksi
+ * yang sudah berjalan tidak ikut berubah.
  */
 
 const API_TIMEOUT_MS = 30000;
+const API_DASHBOARD_LONG_TIMEOUT_MS = 60000;
 const API_SUBMIT_TIMEOUT_MS = 30000;
 
 export async function api(action, payload = {}) {
   const controller = new AbortController();
-  const requestTimeout = action === "submit" ? API_SUBMIT_TIMEOUT_MS : API_TIMEOUT_MS;
+  const isLongDashboardAction = ["summary", "workerMonitor", "workerHealth"].includes(action);
+  const requestTimeout = action === "submit"
+    ? API_SUBMIT_TIMEOUT_MS
+    : isLongDashboardAction
+      ? API_DASHBOARD_LONG_TIMEOUT_MS
+      : API_TIMEOUT_MS;
+
   const timeoutId = setTimeout(
     () => controller.abort(),
     requestTimeout
