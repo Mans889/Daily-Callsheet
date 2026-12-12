@@ -50,6 +50,28 @@ function resolveAreaUrl(area) {
   if (target.includes("jakarta selatan")) return AREA_ENDPOINTS["ADW Jakarta Selatan"];
   return "";
 }
+
+// Job PDF lokal dibuat dengan format:
+// PREFIX_AREA__UUID
+// PREFIX_AREA mengikuti areaPrefix_() pada Worker V3.2:
+// uppercase, hanya A-Z/0-9, maksimal 12 karakter.
+function areaJobPrefix(area) {
+  return String(area || "AREA").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+}
+
+function resolveAreaUrlFromJobId(jobId) {
+  const raw = String(jobId || "").trim();
+  const sep = raw.indexOf("__");
+  if (sep <= 0) return "";
+
+  const prefix = raw.slice(0, sep).toUpperCase();
+  const matches = Object.entries(AREA_ENDPOINTS).filter(
+    ([name]) => areaJobPrefix(name) === prefix
+  );
+
+  // Jangan menebak jika prefix tidak dikenal atau ternyata bentrok.
+  return matches.length === 1 ? matches[0][1] : "";
+}
 async function postGas(url, payload, signal) {
   const upstream = await fetch(url, {
     method: "POST",
@@ -95,6 +117,25 @@ export async function onRequest({ request, env }) {
     targetUrl = resolveAreaUrl(area);
     if (!targetUrl) return json({ok:false,status:"FAILED",message:"Area tidak terdaftar pada direct routing: " + area},400);
     gasAction = "directSubmit";
+  } else if (action === "status") {
+    // PDF transaksi baru berada di antrean lokal Area.
+    // Job ID membawa prefix Area sehingga status bisa diarahkan tanpa mengubah app.js.
+    const jobId = String(payload?.jobId || body?.jobId || "").trim();
+    if (!jobId) {
+      return json({ok:false,status:"FAILED",message:"Job ID tidak ditemukan untuk pemeriksaan status PDF."},400);
+    }
+    targetUrl = resolveAreaUrlFromJobId(jobId);
+    if (!targetUrl) {
+      return json({
+        ok:false,
+        status:"UNKNOWN_SHARD",
+        found:false,
+        jobId,
+        message:"Prefix Job ID tidak dikenali atau tidak unik. Status PDF tidak diteruskan ke Area yang salah."
+      },404);
+    }
+    // Worker V3.2 membaca req.jobId di level teratas, bukan payload.jobId.
+    gasPayload = {};
   } else if (action === "submitStatus") {
     // Backward compatibility untuk requestId dari sistem antrean MasterRouter lama.
     targetUrl = legacySubmitUrl;
@@ -104,13 +145,20 @@ export async function onRequest({ request, env }) {
   const timeoutMs = action === "submit" ? 110000 : 25000;
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const result = await postGas(targetUrl, {
+    const upstreamBody = {
       action: gasAction,
       payload: gasPayload,
       token: apiToken,
       secret: SHARED_SECRET,
       _ts: body._ts || Date.now()
-    }, controller.signal);
+    };
+
+    // Kontrak status Area Worker: req.jobId harus berada di root JSON.
+    if (action === "status") {
+      upstreamBody.jobId = String(payload?.jobId || body?.jobId || "").trim();
+    }
+
+    const result = await postGas(targetUrl, upstreamBody, controller.signal);
     return json(result,200);
   } catch (err) {
     const timedOut = err && err.name === "AbortError";
