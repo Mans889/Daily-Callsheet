@@ -142,7 +142,16 @@ export async function onRequest({ request, env }) {
   }
 
   const controller = new AbortController();
-  const timeoutMs = action === "submit" ? 110000 : 25000;
+
+  // Timeout dipisahkan berdasarkan jenis request.
+  // Jalur submit dan routing Area/PDF tetap dipertahankan seperti versi sebelumnya.
+  const DASHBOARD_LONG_ACTIONS = new Set(["summary", "workerMonitor", "workerHealth"]);
+  const timeoutMs = action === "submit"
+    ? 110000
+    : DASHBOARD_LONG_ACTIONS.has(action)
+      ? 55000
+      : 25000;
+
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const upstreamBody = {
@@ -162,12 +171,25 @@ export async function onRequest({ request, env }) {
     return json(result,200);
   } catch (err) {
     const timedOut = err && err.name === "AbortError";
+    const isSubmit = action === "submit";
+    const isMonitor = action === "workerMonitor" || action === "workerHealth";
+
+    let message;
+    if (timedOut && isSubmit) {
+      // Pertahankan pesan REVIEW_REQUIRED khusus transaksi submit.
+      message = "Worker Area belum merespons dalam batas waktu. Jangan submit ulang dengan requestId baru; periksa transaksi di Sheet Area.";
+    } else if (timedOut && isMonitor) {
+      message = `Pemeriksaan Worker Area melewati batas waktu ${timeoutMs / 1000} detik. Sebagian Worker mungkin lambat merespons; coba muat ulang monitoring.`;
+    } else if (timedOut) {
+      message = `Dashboard API (${action}) melewati batas waktu ${timeoutMs / 1000} detik. Coba muat ulang; tidak ada transaksi yang dikirim.`;
+    } else {
+      message = `Gagal menghubungi ${isSubmit ? "Worker Area" : "Dashboard API"}: ` + String(err?.message || err);
+    }
+
     return json({
       ok:false,
-      status: timedOut ? "REVIEW_REQUIRED" : "FAILED",
-      message: timedOut
-        ? "Worker Area belum merespons dalam batas waktu. Jangan submit ulang dengan requestId baru; periksa transaksi di Sheet Area."
-        : "Gagal menghubungi Worker Area: " + String(err?.message || err)
+      status: timedOut ? (isSubmit ? "REVIEW_REQUIRED" : "TIMEOUT") : "FAILED",
+      message
     }, timedOut ? 504 : 502);
   } finally {
     clearTimeout(timeout);
