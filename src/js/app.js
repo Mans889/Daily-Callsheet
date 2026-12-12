@@ -22,7 +22,7 @@ let SUMMARY_AUTO_REFRESH_TIMER=null;
 const COSTS=[['tkbm','Biaya TKBM'],['parking','Biaya Parkir Liar'],['giro','Biaya Giro'],['security','Biaya Keamanan'],['toll','Biaya Tol'],['other','Biaya Lain-lain']];
 
 const STORE_TOLL_AREAS=['ADW SERANG','ADW RANGKAS'];
-const SFP_ALLOWED_AREAS=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat','ADW Bogor'];
+const SFP_ALLOWED_AREAS=['DPC Pondok Pinang','ADW Jakarta Timur A','ADW Jakarta Selatan','ADW Jakarta Pusat','ADW Bogor','DC Cikarang'];
 
 const CREW_ID_ADHOC_LABEL='Crew ID - ADHOC';
 const CREW_ID_ADHOC_BLOCKED=true;
@@ -42,6 +42,27 @@ const ADHOC_VENDORS=[
 
 const isStoreTollArea=()=>STORE_TOLL_AREAS.includes(norm(id('area')?.value||''));
 const isSfpAreaAllowed=()=>SFP_ALLOWED_AREAS.map(norm).includes(norm(id('area')?.value||''));
+
+function syncSfpAvailability_(){
+  const cb=id('choiceSfp');
+  if(!cb)return;
+  const allowed=isSfpAreaAllowed();
+  const label=document.querySelector('label[for="choiceSfp"]')||cb.closest('label')||cb.parentElement;
+  cb.disabled=!allowed;
+  cb.setAttribute('aria-disabled',String(!allowed));
+  if(label){
+    label.classList.toggle('sfp-area-locked',!allowed);
+    label.setAttribute('aria-disabled',String(!allowed));
+    label.title=allowed?'Delivery SFP tersedia untuk area ini.':'Delivery SFP hanya tersedia untuk: '+SFP_ALLOWED_AREAS.join(', ');
+    label.style.opacity=allowed?'':'0.45';
+    label.style.filter=allowed?'':'grayscale(1)';
+    label.style.cursor=allowed?'':'not-allowed';
+  }
+  if(!allowed&&cb.checked){
+    cb.checked=false;
+    syncModeSelection('sfp');
+  }
+}
 const isAdhocChecked=()=>!ADHOC_MENU_BLOCKED&&!!id('choiceAdhoc')?.checked;
 const isAdhocCrewText_=v=>{const s=String(v||'').trim().toUpperCase();return s==='ADHOC'||s===CREW_ID_ADHOC_LABEL.toUpperCase()||s.includes('ADHOC')};
 
@@ -639,10 +660,7 @@ function refreshCrewLists(){
 function refreshArea(){
   ['crewId','driver','plate','unit','vendor','timeIn'].forEach(x=>id(x).value='');
   deactivateCrewIdAdhoc_();
-  if(id('choiceSfp')?.checked&&!isSfpAreaAllowed()){
-    id('choiceSfp').checked=false;
-    syncModeSelection('sfp');
-  }
+  syncSfpAvailability_();
   refreshCrewLists();
   refreshStoreLists();
   updateStoreTollVisibility();
@@ -1092,7 +1110,7 @@ function validate2(){
   const wantSfp=!!id('choiceSfp')?.checked;
   const wantAdhoc=isAdhocChecked();
   if(!wantStores&&!wantMutation&&!wantStandby&&!wantSfp&&!wantAdhoc)return toast('Pilih salah satu proses pengiriman.'),false;
-  if(wantSfp&&!isSfpAreaAllowed())return toast('Delivery SFP hanya tersedia untuk DPC Pondok Pinang, ADW Jakarta Timur A, ADW Jakarta Selatan, ADW Jakarta Pusat, dan ADW Bogor.'),false;
+  if(wantSfp&&!isSfpAreaAllowed())return toast('Delivery SFP hanya tersedia untuk DPC Pondok Pinang, ADW Jakarta Timur A, ADW Jakarta Selatan, ADW Jakarta Pusat, ADW Bogor, dan DC Cikarang.'),false;
   if(wantSfp){
     ensureSfpUI_();
     const rows=readSfpStores_();
@@ -1170,6 +1188,10 @@ function syncModeSelection(changed=''){
   if(changed==='adhoc'&&ADHOC_MENU_BLOCKED){
     if(adhoc)adhoc.checked=false;
     toast('Menu ADHOC sedang diblokir sementara.');
+  }
+  if(changed==='sfp'&&sfp?.checked&&!isSfpAreaAllowed()){
+    sfp.checked=false;
+    toast('Delivery SFP tidak tersedia untuk area yang dipilih.');
   }
   if(changed==='standby'&&standby?.checked){
     id('choiceStore').checked=false;
@@ -2201,7 +2223,7 @@ id('choiceStore').onchange=()=>syncModeSelection('store');
 id('choiceMutation').onchange=()=>syncModeSelection('mutation');
 id('choiceStandby')?.addEventListener('change',()=>syncModeSelection('standby'));
 id('choiceAdhoc')?.addEventListener('change',()=>syncModeSelection('adhoc'));
-id('choiceSfp')?.addEventListener('change',()=>{syncModeSelection('sfp');refreshCrewLists();if(id('choiceSfp').checked&&!isSfpAreaAllowed())toast('Delivery SFP hanya untuk 5 area yang ditentukan (DPC Pondok Pinang, ADW Jakarta Timur A, ADW Jakarta Selatan, ADW Jakarta Pusat, ADW Bogor). Kembali ke Langkah 1 dan pilih salah satu area SFP.');});
+id('choiceSfp')?.addEventListener('change',()=>{syncModeSelection('sfp');refreshCrewLists();if(id('choiceSfp').checked&&!isSfpAreaAllowed())toast('Delivery SFP hanya untuk 6 area yang ditentukan (DPC Pondok Pinang, ADW Jakarta Timur A, ADW Jakarta Selatan, ADW Jakarta Pusat, ADW Bogor, dan DC Cikarang). Kembali ke Langkah 1 dan pilih salah satu area SFP.');});
 if(id('standbyJobOrder'))id('standbyJobOrder').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'')};
 id('overtimeReason').addEventListener('focus',()=>refreshOvertimeReasons(true));
 id('overtimeReason').addEventListener('pointerdown',()=>refreshOvertimeReasons());
