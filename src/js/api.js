@@ -49,8 +49,13 @@ export async function api(action, payload = {}) {
     try {
       result = raw ? JSON.parse(raw) : {};
     } catch {
+      const contentType = response.headers.get("content-type") || "unknown";
+      const snippet = raw.replace(/\s+/g, " ").slice(0, 350);
+      const isHtml = /text\/html/i.test(contentType) || /<!doctype html|<html/i.test(raw);
       throw new Error(
-        `Proxy mengembalikan respons bukan JSON (HTTP ${response.status}): ${raw.slice(0, 250)}`
+        isHtml
+          ? `Cloudflare tidak mengirim JSON dari /api/proxy (HTTP ${response.status}, ${contentType}). Kemungkinan Pages Function belum ikut ter-deploy atau URL domain mengarah ke build lama. Cuplikan: ${snippet}`
+          : `Respons /api/proxy bukan JSON (HTTP ${response.status}, ${contentType}): ${snippet}`
       );
     }
 
