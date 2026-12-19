@@ -81,12 +81,29 @@ async function postGas(url, payload, signal) {
     signal
   });
   const raw = await upstream.text();
+  const contentType = upstream.headers.get("content-type") || "(content-type tidak tersedia)";
   let data;
-  try { data = raw ? JSON.parse(raw) : {}; }
-  catch {
-    throw new Error("Google Apps Script mengembalikan respons bukan JSON: " + raw.slice(0, 300));
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    // Apps Script Web App seharusnya selalu mengembalikan JSON.
+    // HTML biasanya menandakan URL deployment salah, akses Web App belum
+    // dibuka untuk Anyone, deployment sudah tidak valid, atau endpoint
+    // mengarah ke halaman Google (login/error), bukan doPost API.
+    const compact = raw.replace(/\s+/g, " ").slice(0, 500);
+    const finalUrl = upstream.url || url;
+    throw new Error(
+      "Endpoint Google Apps Script tidak mengembalikan JSON. " +
+      `HTTP ${upstream.status}; Content-Type: ${contentType}; ` +
+      `URL akhir: ${finalUrl}; ` +
+      `Cuplikan: ${compact}. ` +
+      "Periksa CALLSHEET_DASHBOARD_GAS_URL: gunakan URL Web App /exec " +
+      "deployment Dashboard yang benar, pastikan aksesnya Anyone, lalu deploy versi terbaru."
+    );
   }
-  if (!upstream.ok) throw new Error(data.message || data.error || `Google Apps Script HTTP ${upstream.status}`);
+  if (!upstream.ok) {
+    throw new Error(data.message || data.error || `Google Apps Script HTTP ${upstream.status}`);
+  }
   return data;
 }
 
@@ -98,7 +115,28 @@ export async function onRequest({ request, env }) {
   const legacySubmitUrl = env.CALLSHEET_SUBMIT_GAS_URL || env.CALLSHEET_GAS_URL;
   const apiToken = env.CALLSHEET_API_TOKEN;
   if (!dashboardUrl || !legacySubmitUrl || !apiToken) {
-    return json({ ok:false, message:"Environment Variables wajib: CALLSHEET_DASHBOARD_GAS_URL, CALLSHEET_GAS_URL (atau CALLSHEET_SUBMIT_GAS_URL), dan CALLSHEET_API_TOKEN." },500);
+    return json({
+      ok:false,
+      status:"CONFIG_ERROR",
+      message:"Environment Variables belum lengkap. Wajib: CALLSHEET_DASHBOARD_GAS_URL, CALLSHEET_API_TOKEN, dan salah satu CALLSHEET_SUBMIT_GAS_URL / CALLSHEET_GAS_URL."
+    },500);
+  }
+  for (const [label, value] of [
+    ["CALLSHEET_DASHBOARD_GAS_URL", dashboardUrl],
+    ["CALLSHEET_SUBMIT_GAS_URL/CALLSHEET_GAS_URL", legacySubmitUrl]
+  ]) {
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol !== "https:" || parsed.hostname !== "script.google.com" || !parsed.pathname.includes("/macros/s/") || !parsed.pathname.endsWith("/exec")) {
+        throw new Error("format URL tidak sesuai");
+      }
+    } catch {
+      return json({
+        ok:false,
+        status:"CONFIG_ERROR",
+        message:`${label} harus berupa URL Web App Google Apps Script HTTPS yang berakhir dengan /exec.`
+      },500);
+    }
   }
   let body;
   try { body = await request.json(); }
